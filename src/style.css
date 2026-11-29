@@ -94,3 +94,7 @@ button.statut { background:none; padding:4px; font-size:1.3rem; min-width:36px; 
 @media (display-mode: standalone) { .page { padding-top: max(16px, env(safe-area-inset-top)); } }
 .onglets button { font-size:.8rem; line-height:1.15; padding:8px 3px; }
 .champ-titre { margin-bottom:-6px; }
+.petit-lien { font-size:.82rem; margin:0 auto !important; }
+.puces.foyers .puce { font-size:.85rem; }
+button:disabled.etiquette { opacity:1; cursor:default; }
+.centre-txt { text-align:center; }

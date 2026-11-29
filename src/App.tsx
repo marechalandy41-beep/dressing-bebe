@@ -27,7 +27,7 @@ export function saisonPour(enfant: { date_prevue: string | null; saison: string 
   return enfant.saison || 'Printemps'
 }
 
-type Foyer = { id: string; nom: string; code_invitation: string }
+type Foyer = { id: string; nom: string; acces_famille: string[]; role: 'parent' | 'famille' }
 type Enfant = { id: string; foyer_id: string; prenom: string; date_prevue: string | null; saison: string | null }
 type Vetement = { id: string; enfant_id: string; categorie: string; taille: string; description: string | null; quantite: number; provenance: string; offert_par: string | null; lave: boolean; photo_path: string | null }
 
@@ -104,7 +104,9 @@ function Connexion() {
 }
 
 function Accueil() {
-  const [foyer, setFoyer] = useState<Foyer | null | undefined>(undefined)
+  const [foyers, setFoyers] = useState<Foyer[] | undefined>(undefined)
+  const [foyerId, setFoyerIdState] = useState<string | null>(memo.get('foyer'))
+  const setFoyerId = (id: string) => { setFoyerIdState(id); memo.set('foyer', id) }
   const [enfants, setEnfants] = useState<Enfant[]>([])
   const [enfantId, setEnfantIdState] = useState<string | null>(memo.get('enfant'))
   const setEnfantId = (id: string) => { setEnfantIdState(id); memo.set('enfant', id) }
@@ -115,24 +117,41 @@ function Accueil() {
   }
   async function charger() {
     await supabase.rpc('accepter_invitations')
-    const { data } = await supabase.from('foyers').select('*').order('created_at').limit(1)
-    const f = data && data.length ? (data[0] as Foyer) : null
-    if (f) await chargerEnfants(f.id)
-    setFoyer(f)
+    const { data: u } = await supabase.auth.getUser()
+    const { data } = await supabase.from('membres').select('role, created_at, foyers(id, nom, acces_famille)').eq('user_id', u.user?.id ?? '').order('created_at')
+    const fs = ((data ?? []) as unknown as { role: Foyer['role']; foyers: Omit<Foyer, 'role'> | null }[])
+      .filter(m => m.foyers).map(m => ({ ...(m.foyers as Omit<Foyer, 'role'>), role: m.role }))
+    const choisi = fs.find(f => f.id === foyerId) ?? fs[0]
+    if (choisi) await chargerEnfants(choisi.id)
+    setFoyers(fs)
   }
   useEffect(() => { charger() }, [])
 
-  if (foyer === undefined) return <div className="centre">Chargement…</div>
-  if (foyer === null) return <CreerFoyer onOk={charger} />
+  if (foyers === undefined) return <div className="centre">Chargement…</div>
+  if (foyers.length === 0) return <CreerFoyer onOk={charger} />
+  const foyer = foyers.find(f => f.id === foyerId) ?? foyers[0]
+  const changerFoyer = async (id: string) => { setFoyerId(id); await chargerEnfants(id) }
   if (enfants.length === 0) return (
     <div className="page etroit">
-      <h1 className="logo">Premier dressing 🍼</h1>
-      <EnfantForm foyerId={foyer.id} onSaved={async e => { await chargerEnfants(foyer.id); setEnfantId(e.id) }} />
+      <SelecteurFoyer foyers={foyers} foyer={foyer} choisir={changerFoyer} />
+      {foyer.role === 'parent' ? <>
+        <h1 className="logo">Premier dressing 🍼</h1>
+        <EnfantForm foyerId={foyer.id} onSaved={async e => { await chargerEnfants(foyer.id); setEnfantId(e.id) }} />
+      </> : <div className="carte"><h2>Bienvenue 💛</h2><p>Les parents n'ont pas encore créé de dressing. Reviens un peu plus tard !</p></div>}
       <button className="lien" onClick={() => supabase.auth.signOut()}>Se déconnecter</button>
     </div>
   )
   const enfant = enfants.find(e => e.id === enfantId) ?? enfants[0]
-  return <Dressing foyer={foyer} enfants={enfants} enfant={enfant} choisir={setEnfantId} rechargerEnfants={() => chargerEnfants(foyer.id)} />
+  return <Dressing key={foyer.id} foyer={foyer} foyers={foyers} changerFoyer={changerFoyer} rechargerTout={charger} enfants={enfants} enfant={enfant} choisir={setEnfantId} rechargerEnfants={() => chargerEnfants(foyer.id)} />
+}
+
+function SelecteurFoyer({ foyers, foyer, choisir }: { foyers: Foyer[]; foyer: Foyer; choisir: (id: string) => void }) {
+  if (foyers.length < 2) return null
+  return (
+    <div className="puces foyers">
+      {foyers.map((f, i) => <button key={f.id} className={f.id === foyer.id ? 'puce actif' : 'puce'} onClick={() => choisir(f.id)}>{f.role === 'parent' ? '🏠 Ma famille' : `👪 Famille ${i + 1}`}</button>)}
+    </div>
+  )
 }
 
 function CreerFoyer({ onOk }: { onOk: () => void }) {
@@ -165,8 +184,9 @@ function CreerFoyer({ onOk }: { onOk: () => void }) {
         <button>Créer</button>
       </form>
       <form className="carte" onSubmit={rejoindre}>
-        <h2>Rejoindre l'autre parent</h2>
-        <input placeholder="Code d'invitation (6 caractères)" value={code} onChange={e => setCode(e.target.value)} required />
+        <h2>J'ai un code</h2>
+        <p className="note">Code « couple » pour l'autre parent, ou code « famille » reçu des parents.</p>
+        <input placeholder="Code (6 caractères)" value={code} onChange={e => setCode(e.target.value)} required />
         <button className="secondaire">Rejoindre</button>
       </form>
       {err && <p className="erreur">{err}</p>}
@@ -212,8 +232,12 @@ function joursAvant(d: string | null) {
   return Math.ceil((new Date(d + 'T00:00:00').getTime() - Date.now()) / 86400000)
 }
 
-function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer: Foyer; enfants: Enfant[]; enfant: Enfant; choisir: (id: string) => void; rechargerEnfants: () => Promise<void> }) {
-  const [onglet, setOnglet] = useState<'dressing' | 'equip' | 'naissance' | 'reglages'>('dressing')
+function Dressing({ foyer, foyers, changerFoyer, rechargerTout, enfants, enfant, choisir, rechargerEnfants }: { foyer: Foyer; foyers: Foyer[]; changerFoyer: (id: string) => void; rechargerTout: () => Promise<void>; enfants: Enfant[]; enfant: Enfant; choisir: (id: string) => void; rechargerEnfants: () => Promise<void> }) {
+  type Onglet = 'dressing' | 'equip' | 'naissance' | 'reglages'
+  const parent = foyer.role === 'parent'
+  const voit = (sec: string) => parent || foyer.acces_famille.includes(sec)
+  const ongletsDispo: Onglet[] = [...(voit('dressing') ? ['dressing' as Onglet] : []), ...(voit('equipement') ? ['equip' as Onglet] : []), ...(voit('naissance') ? ['naissance' as Onglet] : []), 'reglages']
+  const [onglet, setOnglet] = useState<Onglet>(ongletsDispo[0])
   const [vetements, setVetements] = useState<Vetement[]>([])
   const [photos, setPhotos] = useState<Record<string, string>>({})
   const [ajout, setAjout] = useState<Partial<Vetement> | null>(null)
@@ -253,6 +277,7 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
     } else setPhotos({})
   }
   useEffect(() => {
+    if (!voit('dressing')) return
     charger()
     const ch = supabase.channel('v-' + enfant.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vetements', filter: `enfant_id=eq.${enfant.id}` }, charger)
@@ -265,25 +290,23 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
   return (
     <div className="page">
       <BandeauInstall />
+      <SelecteurFoyer foyers={foyers} foyer={foyer} choisir={changerFoyer} />
       <div className="puces enfants">
         {enfants.map(e => <button key={e.id} className={e.id === enfant.id ? 'puce actif' : 'puce'} onClick={() => choisir(e.id)}>{e.prenom}</button>)}
-        <button className="puce plus" onClick={() => setNouvelEnfant(true)}>＋ Enfant</button>
+        {parent && <button className="puce plus" onClick={() => setNouvelEnfant(true)}>＋ Enfant</button>}
       </div>
       <header className="entete">
-        <h1>Le dressing de {enfant.prenom}</h1>
-        <p className="sous">{total} pièce{total > 1 ? 's' : ''}{j !== null && (j > 0 ? ` · arrivée dans ${j} jour${j > 1 ? 's' : ''}` : j === 0 ? ' · c\'est le grand jour !' : '')}{enfant.saison ? ` · ${enfant.saison}` : ''}</p>
+        <h1>{voit('dressing') ? `Le dressing de ${enfant.prenom}` : `Pour ${enfant.prenom} 💛`}</h1>
+        <p className="sous">{voit('dressing') ? `${total} pièce${total > 1 ? 's' : ''}` : ''}{j !== null && (j > 0 ? ` · arrivée dans ${j} jour${j > 1 ? 's' : ''}` : j === 0 ? ' · c\'est le grand jour !' : '')}{enfant.saison ? ` · ${enfant.saison}` : ''}</p>
       </header>
       <nav className="onglets">
-        <button className={onglet === 'dressing' ? 'actif' : ''} onClick={() => setOnglet('dressing')}>Dressing</button>
-        <button className={onglet === 'equip' ? 'actif' : ''} onClick={() => setOnglet('equip')}>Équipement</button>
-        <button className={onglet === 'naissance' ? 'actif' : ''} onClick={() => setOnglet('naissance')}>Liste de naissance</button>
-        <button className={onglet === 'reglages' ? 'actif' : ''} onClick={() => setOnglet('reglages')}>Réglages</button>
+        {ongletsDispo.map(o => <button key={o} className={onglet === o ? 'actif' : ''} onClick={() => setOnglet(o)}>{({ dressing: 'Dressing', equip: 'Équipement', naissance: 'Liste de naissance', reglages: 'Réglages' } as Record<Onglet, string>)[o]}</button>)}
       </nav>
-      {onglet === 'dressing' && <Liste categories={categories} enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
-      {onglet === 'equip' && <Equipement key={'e' + enfant.id} enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
-      {onglet === 'naissance' && <Equipement key={'n' + enfant.id} mode="naissance" enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
-      {onglet === 'reglages' && <Reglages foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
-      {onglet === 'dressing' && <button className="fab" onClick={() => setAjout({})}>＋</button>}
+      {onglet === 'dressing' && <Liste lecture={!parent} categories={categories} enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
+      {onglet === 'equip' && <Equipement key={'e' + enfant.id} lecture={!parent} enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
+      {onglet === 'naissance' && <Equipement key={'n' + enfant.id} lecture={!parent} mode="naissance" enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
+      {onglet === 'reglages' && <Reglages rechargerTout={rechargerTout} foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
+      {onglet === 'dressing' && parent && <button className="fab" onClick={() => setAjout({})}>＋</button>}
       {ajout && <Formulaire categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
       {nouvelEnfant && (
         <div className="modal" onClick={() => setNouvelEnfant(false)}>
@@ -310,7 +333,7 @@ async function envoyerPhoto(foyerId: string, f: File) {
   return chemin
 }
 
-function Liste({ categories, enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }: { categories: string[]; enfant: Enfant; vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onAjout: (c: string, t?: string) => void; onZoom: (u: string) => void }) {
+function Liste({ lecture, categories, enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }: { lecture: boolean; categories: string[]; enfant: Enfant; vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onAjout: (c: string, t?: string) => void; onZoom: (u: string) => void }) {
   const [filtre, setFiltre] = useState('')
   const [q, setQ] = useState('')
   const [cat, setCat] = useState<string | null>(null)
@@ -360,22 +383,23 @@ function Liste({ categories, enfant, vetements, photos, onChange, onEdit, onAjou
                   <div key={v.id} className="piece">
                     {url
                       ? <img src={url} alt="" onClick={() => onZoom(url)} />
+                      : lecture ? <div className="piece-photo"><span>👕</span></div>
                       : <div className="piece-photo">{envoi === v.id ? <span>Envoi…</span> : <>
                           <label>📷<span>Photo</span><input type="file" accept="image/*" capture="environment" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>
                           <label>🖼️<span>Galerie</span><input type="file" accept="image/*" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>
                         </>}</div>}
-                    <div className="piece-txt" onClick={() => onEdit(v)}>
+                    <div className="piece-txt" onClick={() => { if (!lecture) onEdit(v) }}>
                       <span>{v.description || v.categorie}{v.quantite > 1 ? ` · lot de ${v.quantite}` : ''}</span>
                       <small>{PROVENANCES[v.provenance] ?? v.provenance}{v.offert_par ? ` · ${v.offert_par}` : ''}</small>
                     </div>
-                    <button className={v.lave ? 'etiquette lave' : 'etiquette'} onClick={() => toggleLave(v)}>{v.lave ? 'Lavé ✓' : 'À laver'}</button>
+                    <button className={v.lave ? 'etiquette lave' : 'etiquette'} disabled={lecture} onClick={() => toggleLave(v)}>{v.lave ? 'Lavé ✓' : 'À laver'}</button>
                   </div>
                 )
               })}
             </div>
           </div>
         ))}
-        <button className="secondaire plein" onClick={() => onAjout(cat, filtre || undefined)}>＋ Ajouter des {cat.toLowerCase()}</button>
+        {!lecture && <button className="secondaire plein" onClick={() => onAjout(cat, filtre || undefined)}>＋ Ajouter des {cat.toLowerCase()}</button>}
       </section>
     )
   }
@@ -521,13 +545,23 @@ function BandeauInstall() {
   )
 }
 
-function Reglages({ foyer, enfant, nbEnfants, rechargerEnfants }: { foyer: Foyer; enfant: Enfant; nbEnfants: number; rechargerEnfants: () => Promise<void> }) {
+function Reglages({ rechargerTout, foyer, enfant, rechargerEnfants }: { rechargerTout: () => Promise<void>; foyer: Foyer; enfant: Enfant; nbEnfants: number; rechargerEnfants: () => Promise<void> }) {
+  const parent = foyer.role === 'parent'
   const [invites, setInvites] = useState<string[]>([])
   const [mail, setMail] = useState('')
   const [msg, setMsg] = useState('')
+  const [codes, setCodes] = useState<{ code_couple: string; code_famille: string } | null>(null)
+  const [acces, setAcces] = useState<string[]>(foyer.acces_famille)
+  const [autreCode, setAutreCode] = useState('')
+  const [msgCode, setMsgCode] = useState('')
   async function chargerInvites() {
-    const { data } = await supabase.from('invitations').select('email').eq('foyer_id', foyer.id)
+    if (!parent) return
+    const [{ data }, c] = await Promise.all([
+      supabase.from('invitations').select('email').eq('foyer_id', foyer.id),
+      supabase.rpc('codes_foyer', { f: foyer.id }),
+    ])
     setInvites((data ?? []).map(d => d.email as string))
+    setCodes(((c.data ?? []) as { code_couple: string; code_famille: string }[])[0] ?? null)
   }
   useEffect(() => { chargerInvites() }, [foyer.id])
 
@@ -535,10 +569,26 @@ function Reglages({ foyer, enfant, nbEnfants, rechargerEnfants }: { foyer: Foyer
     e.preventDefault(); setMsg('')
     const { error } = await supabase.from('invitations').insert({ foyer_id: foyer.id, email: mail.trim().toLowerCase() })
     if (error) setMsg(error.code === '23505' ? 'Déjà invité(e).' : error.message)
-    else { setMail(''); setMsg('Invitation enregistrée : il/elle rejoindra la famille en créant son compte avec cette adresse.'); chargerInvites() }
+    else { setMail(''); setMsg('Invitation enregistrée : il/elle aura un accès complet en créant son compte avec cette adresse.'); chargerInvites() }
   }
   async function annuler(email: string) {
     await supabase.from('invitations').delete().match({ foyer_id: foyer.id, email }); chargerInvites()
+  }
+  async function basculer(sec: string) {
+    const n = acces.includes(sec) ? acces.filter(a => a !== sec) : [...acces, sec]
+    setAcces(n)
+    const { error } = await supabase.from('foyers').update({ acces_famille: n }).eq('id', foyer.id)
+    if (error) { alert(error.message); setAcces(acces) }
+  }
+  async function regenerer(type: 'couple' | 'famille') {
+    if (!confirm(`Créer un nouveau code ${type} ? L'ancien ne marchera plus (les personnes déjà inscrites gardent leur accès).`)) return
+    await supabase.rpc('nouveau_code', { f: foyer.id, p_type: type }); chargerInvites()
+  }
+  async function rejoindre(e: React.FormEvent) {
+    e.preventDefault(); setMsgCode('')
+    const { error } = await supabase.rpc('rejoindre_foyer', { p_code: autreCode })
+    if (error) setMsgCode(error.message)
+    else { setAutreCode(''); setMsgCode('C\'est fait ✔'); await rechargerTout() }
   }
   async function supprimerEnfant() {
     if (!confirm(`Supprimer le dressing de ${enfant.prenom} avec tous ses vêtements et photos ? C'est définitif.`)) return
@@ -548,22 +598,49 @@ function Reglages({ foyer, enfant, nbEnfants, rechargerEnfants }: { foyer: Foyer
     await supabase.from('enfants').delete().eq('id', enfant.id)
     await rechargerEnfants()
   }
+  const SECTIONS_PARTAGE: [string, string][] = [['dressing', '👕 Dressing (lecture seule)'], ['equipement', '🛒 Équipement (lecture seule)'], ['naissance', '🎁 Liste de naissance (peut réserver)']]
+  const rejoindreForm = (
+    <form className="carte" onSubmit={rejoindre}>
+      <h2>Rejoindre une autre famille</h2>
+      <input placeholder="Code reçu (6 caractères)" value={autreCode} onChange={e => setAutreCode(e.target.value)} required />
+      <button className="secondaire">Rejoindre</button>
+      {msgCode && <p className="info">{msgCode}</p>}
+    </form>
+  )
+  if (!parent) return (
+    <section>
+      <CarteInstall />
+      <div className="carte"><h2>Accès famille 💛</h2><p>Les parents ont partagé avec toi : {foyer.acces_famille.map(a => ({ dressing: 'le dressing', equipement: "l'équipement", naissance: 'la liste de naissance' } as Record<string, string>)[a]).join(', ') || 'rien pour le moment'}.</p>{foyer.acces_famille.includes('naissance') && <p className="note">Dans la liste de naissance, touche un cadeau pour le réserver : les autres verront qu'il est pris.</p>}</div>
+      {rejoindreForm}
+      <button className="lien" onClick={() => supabase.auth.signOut()}>Se déconnecter</button>
+    </section>
+  )
   return (
     <section>
       <CarteInstall />
       <EnfantForm key={enfant.id} foyerId={foyer.id} init={enfant} onSaved={() => { rechargerEnfants() }} />
       <div className="carte">
-        <h2>Partager avec la famille</h2>
-        <p>Tous les dressings de la famille sont partagés. Invite quelqu'un par e-mail :</p>
+        <h2>💑 Code couple</h2>
+        <p>Accès complet, pour l'autre parent : tout voir et tout modifier.</p>
+        <div className="code">{codes?.code_couple ?? '······'}</div>
         <form className="ajout-cat" onSubmit={inviter}>
-          <input type="email" placeholder="adresse@exemple.fr" value={mail} onChange={e => setMail(e.target.value)} required />
+          <input type="email" placeholder="ou inviter par e-mail" value={mail} onChange={e => setMail(e.target.value)} required />
           <button>Inviter</button>
         </form>
         {msg && <p className="info">{msg}</p>}
         {invites.length > 0 && <ul className="invites">{invites.map(m => <li key={m}><span>⏳ {m}</span><button className="lien" onClick={() => annuler(m)}>Annuler</button></li>)}</ul>}
-        <p className="sous">Ou donne ce code, à saisir après la création du compte :</p>
-        <div className="code">{foyer.code_invitation}</div>
+        <button className="lien petit-lien" onClick={() => regenerer('couple')}>Changer ce code</button>
       </div>
+      <div className="carte">
+        <h2>👪 Code famille</h2>
+        <p>Pour les grands-parents, oncles, amis… Choisis ce qu'ils peuvent voir :</p>
+        {SECTIONS_PARTAGE.map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={acces.includes(k)} onChange={() => basculer(k)} /> {l}</label>)}
+        <div className="code">{codes?.code_famille ?? '······'}</div>
+        <p className="note">Ils créent leur compte sur l'appli, puis saisissent ce code. Ils ne peuvent rien modifier, sauf réserver un cadeau dans la liste de naissance. Tes choix s'appliquent tout de suite, même aux personnes déjà inscrites.</p>
+        <button className="secondaire" onClick={() => navigator.clipboard?.writeText(`Rejoins-nous sur Dressing de bébé : ${location.origin} — crée ton compte puis entre le code ${codes?.code_famille ?? ''}`)}>Copier une invitation à envoyer</button>
+        <button className="lien petit-lien" onClick={() => regenerer('famille')}>Changer ce code</button>
+      </div>
+      {rejoindreForm}
       <button className="danger plein" onClick={supprimerEnfant}>Supprimer le dressing de {enfant.prenom}</button>
       <button className="lien" onClick={() => supabase.auth.signOut()}>Se déconnecter</button>
     </section>

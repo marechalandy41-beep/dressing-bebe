@@ -83,7 +83,7 @@ function listeRecommandee(saison: string): Ligne[] {
   return l
 }
 
-export default function Equipement({ enfant, saison, mode = 'equipement' }: { enfant: Enfant; saison: string; mode?: Mode }) {
+export default function Equipement({ enfant, saison, mode = 'equipement', lecture = false }: { enfant: Enfant; saison: string; mode?: Mode; lecture?: boolean }) {
   const cfg = CONFIG[mode]
   const STATUTS = cfg.statuts
   const [items, setItems] = useState<Equip[] | null>(null)
@@ -128,10 +128,23 @@ export default function Equipement({ enfant, saison, mode = 'equipement' }: { en
     charger()
   }
   async function changerStatut(e: Equip) {
+    if (lecture) {
+      if (mode !== 'naissance') return
+      if (e.statut === 'a_trouver') {
+        const qui = prompt(`Réserver « ${e.nom} » ? Indique ton prénom pour que les autres sachent qu'il est pris :`)?.trim()
+        if (!qui) return
+        await supabase.from('equipements').update({ statut: 'reserve', offert_par: qui }).eq('id', e.id)
+      } else if (e.statut === 'reserve') {
+        if (!confirm(`Annuler la réservation de « ${e.nom} »${e.offert_par ? ` (par ${e.offert_par})` : ''} ?`)) return
+        await supabase.from('equipements').update({ statut: 'a_trouver', offert_par: null }).eq('id', e.id)
+      }
+      charger(); return
+    }
     await supabase.from('equipements').update({ statut: SUIVANT[e.statut] }).eq('id', e.id); charger()
   }
 
   if (items === null) return <p className="vide">Chargement…</p>
+  if (items.length === 0 && lecture) return <p className="vide">Rien ici pour le moment.</p>
   if (items.length === 0) return (
     <section>
       {mode === 'equipement' ? (
@@ -182,7 +195,7 @@ export default function Equipement({ enfant, saison, mode = 'equipement' }: { en
             {g.l.map(e => (
               <li key={e.id} className={e.statut === 'obtenu' ? 'fini' : ''}>
                 <button className="statut" onClick={() => changerStatut(e)} title="Changer l'état">{STATUTS[e.statut].icone}</button>
-                <div className="ligne-txt" onClick={() => setEdit(e)}>
+                <div className="ligne-txt" onClick={() => lecture ? changerStatut(e) : setEdit(e)}>
                   <span>{e.essentiel && <span title="Indispensable">⭐ </span>}{e.nom}{e.quantite > 1 ? ` × ${e.quantite}` : ''}</span>
                   <small>{STATUTS[e.statut].label}{e.offert_par ? ` · ${e.offert_par}` : ''}{e.prix ? ` · ${Number(e.prix).toLocaleString('fr-FR')} €` : ''}{e.note ? ` · ${e.note}` : ''}</small>
                 </div>
@@ -192,10 +205,11 @@ export default function Equipement({ enfant, saison, mode = 'equipement' }: { en
           </ul>
         </div>
       ))}
-      <div className="actions-bas">
+      {lecture && mode === 'naissance' && <p className="note centre-txt">Touche un cadeau 💭 pour le réserver.</p>}
+      {!lecture && <div className="actions-bas">
         <button className="secondaire" onClick={() => setEdit({ section: toutesSections[0] })}>{mode === 'naissance' ? '＋ Ajouter un produit' : '＋ Ajouter un article'}</button>
         {mode === 'equipement' && <button className="secondaire" onClick={remplir}>✨ Compléter avec la liste recommandée</button>}
-      </div>
+      </div>}
       {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
