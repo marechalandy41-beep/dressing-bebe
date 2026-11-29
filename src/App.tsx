@@ -11,6 +11,53 @@ export const CATEGORIES = [
 const SAISONS = ['Printemps', 'Été', 'Automne', 'Hiver']
 const PROVENANCES: Record<string, string> = { achat: 'Acheté', cadeau: 'Cadeau', pret: 'Prêt / seconde main' }
 
+
+// Quantités recommandées (synthèse des listes de maternités et guides de trousseau :
+// Elsan, MAIF, Greenweez, Gambin…), ajustées selon la saison où la taille sera portée.
+const MOIS_PORT: Record<string, number> = { 'Prématuré': 0, 'Naissance': 0, '1 mois': 1, '3 mois': 2, '6 mois': 4, '9 mois': 7, '12 mois': 10, '18 mois': 14, '24 mois': 20 }
+function saisonDuMois(m: number) { return [11, 0, 1].includes(m) ? 'Hiver' : m <= 4 ? 'Printemps' : m <= 7 ? 'Été' : 'Automne' }
+export function saisonPour(enfant: { date_prevue: string | null; saison: string | null }, taille: string) {
+  if (enfant.date_prevue) {
+    const d = new Date(enfant.date_prevue + 'T00:00:00')
+    d.setMonth(d.getMonth() + (MOIS_PORT[taille] ?? 0))
+    return saisonDuMois(d.getMonth())
+  }
+  return enfant.saison || 'Printemps'
+}
+export function recommandation(taille: string, saison: string): Record<string, number> {
+  const froid = saison === 'Hiver' || saison === 'Automne'
+  const chaud = saison === 'Été'
+  const base: Record<string, [number, number, number, number, number, number, number, number]> = {
+    //             bodies pyj brass chaus bonnet gigot bavoir ensembles
+    'Prématuré': [4, 4, 2, 3, 1, 1, 2, 0],
+    'Naissance': [5, 5, 2, 4, 2, 1, 3, 0],
+    '1 mois':    [8, 6, 2, 5, 1, 2, 5, 1],
+    '3 mois':    [10, 7, 2, 5, 1, 2, 6, 2],
+    '6 mois':    [12, 8, 2, 6, 1, 2, 8, 3],
+    '9 mois':    [12, 8, 2, 6, 1, 2, 8, 3],
+    '12 mois':   [10, 7, 2, 6, 1, 2, 6, 4],
+    '18 mois':   [8, 6, 2, 6, 1, 2, 4, 4],
+    '24 mois':   [8, 6, 2, 6, 1, 2, 4, 4],
+  }
+  const [bodies, pyj, brass, chaus, bonnet, gig, bav, ens] = base[taille] ?? base['3 mois']
+  const mc = chaud ? Math.round(bodies * 0.6) : froid ? 0 : Math.round(bodies * 0.3)
+  const r: Record<string, number> = {
+    'Body manches longues': bodies - mc,
+    'Body manches courtes': mc,
+    'Pyjama / grenouillère': pyj,
+    'Brassière / gilet': chaud ? 1 : brass,
+    'Chaussettes': chaud ? Math.max(2, chaus - 2) : chaus,
+    'Bonnet': froid ? Math.max(bonnet, 2) : 1,
+    'Gigoteuse': gig,
+    'Bavoir': bav,
+    'Ensemble': ens,
+  }
+  if (froid && taille !== 'Prématuré') r['Combinaison / manteau'] = 1
+  if (froid && MOIS_PORT[taille] >= 1) r['Chaussons'] = 1
+  if (MOIS_PORT[taille] >= 4) { r['Pantalon'] = 3; r['Haut / t-shirt'] = chaud ? 4 : 3 }
+  return Object.fromEntries(Object.entries(r).filter(([, n]) => n > 0))
+}
+
 type Foyer = { id: string; nom: string; code_invitation: string }
 type Enfant = { id: string; foyer_id: string; prenom: string; date_prevue: string | null; saison: string | null }
 type Vetement = { id: string; enfant_id: string; categorie: string; taille: string; description: string | null; quantite: number; provenance: string; offert_par: string | null; lave: boolean; photo_path: string | null }
@@ -269,6 +316,15 @@ function Preparation({ enfant, vetements, objectifs, onChange, onAjout }: { enfa
     onChange()
   }
   const dispo = CATEGORIES.filter(c => !lignes.some(l => l.categorie === c))
+  const saisonT = saisonPour(enfant, taille)
+  async function remplir() {
+    const reco = recommandation(taille, saisonT)
+    const resume = Object.entries(reco).map(([c, n]) => `${n} × ${c}`).join('\n')
+    if (!confirm(`Liste recommandée pour ${taille} (porté en ${saisonT.toLowerCase()}) :\n\n${resume}\n\nRemplacer la liste de cette taille ?`)) return
+    await supabase.from('objectifs').delete().match({ enfant_id: enfant.id, taille })
+    await supabase.from('objectifs').insert(Object.entries(reco).map(([categorie, cible]) => ({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie, taille, cible })))
+    onChange()
+  }
 
   return (
     <section>
@@ -279,6 +335,8 @@ function Preparation({ enfant, vetements, objectifs, onChange, onAjout }: { enfa
         <div className="progres-titre"><strong>{taille}</strong><span>{ok}/{cible} · {pct}%</span></div>
         <div className="barre"><div style={{ width: pct + '%' }} /></div>
         {aLaver > 0 && <p className="info">🧺 {aLaver} pièce{aLaver > 1 ? 's' : ''} encore à laver dans cette taille</p>}
+        <button className="secondaire" onClick={remplir}>✨ Liste recommandée pour {taille}</button>
+        <small className="note">D'après les listes des maternités, adaptée à la saison où cette taille sera portée ({saisonT.toLowerCase()}).</small>
       </div>
       {lignes.length === 0 && <p className="vide">Aucun objectif pour cette taille. Ajoute une catégorie ci-dessous.</p>}
       <ul className="liste">
@@ -376,8 +434,10 @@ function Liste({ enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }:
                   <div key={v.id} className="piece">
                     {url
                       ? <img src={url} alt="" onClick={() => onZoom(url)} />
-                      : <label className="piece-photo">{envoi === v.id ? 'Envoi…' : <>📷<span>Ajouter une photo</span></>}
-                          <input type="file" accept="image/*" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>}
+                      : <div className="piece-photo">{envoi === v.id ? <span>Envoi…</span> : <>
+                          <label>📷<span>Photo</span><input type="file" accept="image/*" capture="environment" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>
+                          <label>🖼️<span>Galerie</span><input type="file" accept="image/*" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>
+                        </>}</div>}
                     <div className="piece-txt" onClick={() => onEdit(v)}>
                       <span>{v.description || v.categorie}</span>
                       <small>{PROVENANCES[v.provenance] ?? v.provenance}{v.offert_par ? ` · ${v.offert_par}` : ''}</small>
@@ -460,8 +520,11 @@ function Formulaire({ enfant, init, photoUrl, onClose, onSaved }: { enfant: Enfa
         <div className="photo-zone">
           {apercu && !retirer
             ? <><img src={apercu} alt="" /><button type="button" className="secondaire petit" onClick={() => { setRetirer(true); setFichier(null); setApercu(undefined) }}>Retirer la photo</button></>
-            : <label className="photo-btn">📷 Ajouter une photo<input type="file" accept="image/*" hidden onChange={e => choisirPhoto(e.target.files?.[0])} /></label>}
-          {apercu && !retirer && <label className="lien-photo">Changer<input type="file" accept="image/*" hidden onChange={e => choisirPhoto(e.target.files?.[0])} /></label>}
+            : null}
+          <div className="photo-choix">
+            <label className="photo-btn">📷 {apercu && !retirer ? 'Reprendre' : 'Prendre une photo'}<input type="file" accept="image/*" capture="environment" hidden onChange={e => choisirPhoto(e.target.files?.[0])} /></label>
+            <label className="photo-btn">🖼️ Galerie<input type="file" accept="image/*" hidden onChange={e => choisirPhoto(e.target.files?.[0])} /></label>
+          </div>
         </div>
         <select value={v.categorie} onChange={e => set('categorie', e.target.value)}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
         <div className="puces">{TAILLES.map(t => <button type="button" key={t} className={v.taille === t ? 'puce actif' : 'puce'} onClick={() => set('taille', t)}>{t}</button>)}</div>
