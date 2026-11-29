@@ -99,3 +99,6 @@ button.statut { background:none; padding:4px; font-size:1.3rem; min-width:36px; 
 button:disabled.etiquette { opacity:1; cursor:default; }
 .centre-txt { text-align:center; }
 .texte-copie { width:100%; min-height:80px; font:inherit; font-size:.85rem; padding:10px; border:1px solid var(--bord); border-radius:10px; }
+.bouton-site { background:#f1e6dd; color:var(--texte); text-decoration:none; padding:6px 10px; border-radius:10px; font-size:.82rem; font-weight:600; white-space:nowrap; }
+.lien-ligne { display:flex; gap:6px; } .lien-ligne input { flex:1; }
+.lien-test { color:var(--accent); font-size:.85rem; }

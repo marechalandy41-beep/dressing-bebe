@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import { envoyerPhoto, urlsSignees } from './photos'
 
 type Enfant = { id: string; foyer_id: string; prenom: string }
 type Statut = 'a_trouver' | 'reserve' | 'obtenu'
-type Equip = { id: string; section: string; nom: string; quantite: number; statut: Statut; offert_par: string | null; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; ordre: number }
+type Equip = { id: string; section: string; nom: string; quantite: number; statut: Statut; offert_par: string | null; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; ordre: number; photo_path: string | null }
 
 export type Mode = 'equipement' | 'naissance'
 type Config = { titre: string; sections: string[]; statuts: Record<Statut, { label: string; icone: string }>; exemple: string; exempleCat: string }
@@ -87,6 +88,8 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
   const cfg = CONFIG[mode]
   const STATUTS = cfg.statuts
   const [items, setItems] = useState<Equip[] | null>(null)
+  const [photos, setPhotos] = useState<Record<string, string>>({})
+  const [zoom, setZoom] = useState<string | null>(null)
   const [filtre, setFiltre] = useState<Statut | ''>('')
   const [edit, setEdit] = useState<Partial<Equip> | null>(null)
   const [perso, setPerso] = useState<string[]>([])
@@ -109,7 +112,9 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
 
   async function charger() {
     const { data } = await supabase.from('equipements').select('*').eq('enfant_id', enfant.id).eq('liste', mode).order('ordre').order('created_at')
-    setItems((data ?? []) as Equip[])
+    const l = (data ?? []) as Equip[]
+    setItems(l)
+    setPhotos(await urlsSignees(l.map(i => i.photo_path).filter((p): p is string => !!p)))
   }
   useEffect(() => {
     charger()
@@ -161,7 +166,7 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
           <button onClick={() => setEdit({ section: toutesSections[0] })}>＋ Ajouter un produit</button>
         </div>
       )}
-      {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+      {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} photoUrl={edit.photo_path ? photos[edit.photo_path] : undefined} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
 
@@ -195,11 +200,12 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
             {g.l.map(e => (
               <li key={e.id} className={e.statut === 'obtenu' ? 'fini' : ''}>
                 <button className="statut" onClick={() => changerStatut(e)} title="Changer l'état">{STATUTS[e.statut].icone}</button>
+                {e.photo_path && photos[e.photo_path] && <img className="vignette" src={photos[e.photo_path]} alt="" onClick={() => setZoom(photos[e.photo_path!])} />}
                 <div className="ligne-txt" onClick={() => lecture ? changerStatut(e) : setEdit(e)}>
                   <span>{e.essentiel && <span title="Indispensable">⭐ </span>}{e.nom}{e.quantite > 1 ? ` × ${e.quantite}` : ''}</span>
                   <small>{STATUTS[e.statut].label}{e.offert_par ? ` · ${e.offert_par}` : ''}{e.prix ? ` · ${Number(e.prix).toLocaleString('fr-FR')} €` : ''}{e.note ? ` · ${e.note}` : ''}</small>
                 </div>
-                {e.lien && <a className="lien-ext" href={e.lien} target="_blank" rel="noreferrer">↗</a>}
+                {e.lien && <a className="bouton-site" href={e.lien} target="_blank" rel="noreferrer">🔗 Site</a>}
               </li>
             ))}
           </ul>
@@ -210,14 +216,20 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
         <button className="secondaire" onClick={() => setEdit({ section: toutesSections[0] })}>{mode === 'naissance' ? '＋ Ajouter un produit' : '＋ Ajouter un article'}</button>
         {mode === 'equipement' && <button className="secondaire" onClick={remplir}>✨ Compléter avec la liste recommandée</button>}
       </div>}
-      {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+      {zoom && <div className="modal zoom" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}
+      {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} photoUrl={edit.photo_path ? photos[edit.photo_path] : undefined} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
 }
 
-function Fiche({ mode, sections, nouvelleSection, enfant, init, onClose, onSaved }: { mode: Mode; sections: string[]; nouvelleSection: () => Promise<string | null>; enfant: Enfant; init: Partial<Equip>; onClose: () => void; onSaved: () => void }) {
+function Fiche({ mode, sections, nouvelleSection, enfant, init, photoUrl, onClose, onSaved }: { mode: Mode; sections: string[]; nouvelleSection: () => Promise<string | null>; enfant: Enfant; init: Partial<Equip>; photoUrl?: string; onClose: () => void; onSaved: () => void }) {
   const [e, setE] = useState<Partial<Equip>>({ quantite: 1, statut: 'a_trouver', essentiel: false, ...init })
   const [err, setErr] = useState('')
+  const [fichier, setFichier] = useState<File | null>(null)
+  const [apercu, setApercu] = useState<string | undefined>(photoUrl)
+  const [retirer, setRetirer] = useState(false)
+  const [busy, setBusy] = useState(false)
+  function choisirPhoto(f: File | undefined) { if (!f) return; setFichier(f); setRetirer(false); setApercu(URL.createObjectURL(f)) }
   const cfg = CONFIG[mode]
   const STATUTS = cfg.statuts
   const set = (k: keyof Equip, v: unknown) => setE(p => ({ ...p, [k]: v }))
@@ -227,11 +239,22 @@ function Fiche({ mode, sections, nouvelleSection, enfant, init, onClose, onSaved
     if (lien && !/^https?:\/\//i.test(lien)) lien = 'https://' + lien
     const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, liste: mode, section: e.section || 'Autre', nom: (e.nom ?? '').trim(), quantite: Number(e.quantite) || 0, statut: e.statut, offert_par: e.statut === 'a_trouver' ? null : (e.offert_par?.trim() || null), prix: e.prix ? Number(e.prix) : null, lien: lien || null, note: e.note?.trim() || null, essentiel: !!e.essentiel }
     if (!row.nom) { setErr(mode === 'naissance' ? 'Donne un nom au produit.' : 'Donne un nom à l\'article.'); return }
-    const { error } = e.id ? await supabase.from('equipements').update(row).eq('id', e.id) : await supabase.from('equipements').insert({ ...row, ordre: 999 })
-    error ? setErr(error.message) : onSaved()
+    setBusy(true); setErr('')
+    const ancienne = init.photo_path ?? null
+    let photo_path = ancienne
+    if (fichier) {
+      try { photo_path = await envoyerPhoto(enfant.foyer_id, fichier, mode) }
+      catch (x) { setErr('Photo : ' + (x as Error).message); setBusy(false); return }
+    } else if (retirer) photo_path = null
+    const ligne = { ...row, photo_path }
+    const { error } = e.id ? await supabase.from('equipements').update(ligne).eq('id', e.id) : await supabase.from('equipements').insert({ ...ligne, ordre: 999 })
+    if (error) { setErr(error.message); setBusy(false); return }
+    if (ancienne && ancienne !== photo_path) await supabase.storage.from('photos').remove([ancienne])
+    onSaved()
   }
   async function suppr() {
     if (!e.id || !confirm('Retirer cet article de la liste ?')) return
+    if (init.photo_path) await supabase.storage.from('photos').remove([init.photo_path])
     await supabase.from('equipements').delete().eq('id', e.id); onSaved()
   }
   return (
@@ -254,14 +277,27 @@ function Fiche({ mode, sections, nouvelleSection, enfant, init, onClose, onSaved
           <label>Quantité<input type="number" min={0} inputMode="numeric" value={(e.quantite as number | '' | undefined) ?? ''} onChange={ev => set('quantite', ev.target.value === '' ? '' : Math.max(0, Math.floor(+ev.target.value)))} /></label>
           <label>Prix estimé (€)<input type="number" min={0} step="0.01" inputMode="decimal" value={e.prix ?? ''} onChange={ev => set('prix', ev.target.value === '' ? null : ev.target.value)} /></label>
         </div>
-        <input type="url" inputMode="url" placeholder="Lien vers le produit (facultatif)" value={e.lien ?? ''} onChange={ev => set('lien', ev.target.value)} />
+        <div className="photo-zone">
+          {apercu && !retirer && <><img src={apercu} alt="" /><button type="button" className="secondaire petit" onClick={() => { setRetirer(true); setFichier(null); setApercu(undefined) }}>Retirer la photo</button></>}
+          <div className="photo-choix">
+            <label className="photo-btn">📷 {apercu && !retirer ? 'Reprendre' : 'Photo'}<input type="file" accept="image/*" capture="environment" hidden onChange={ev => choisirPhoto(ev.target.files?.[0])} /></label>
+            <label className="photo-btn">🖼️ Galerie<input type="file" accept="image/*" hidden onChange={ev => choisirPhoto(ev.target.files?.[0])} /></label>
+          </div>
+        </div>
+        <label>🔗 Lien vers le site internet
+          <div className="lien-ligne">
+            <input type="url" inputMode="url" placeholder="Colle ici le lien du produit (facultatif)" value={e.lien ?? ''} onChange={ev => set('lien', ev.target.value)} />
+            {navigator.clipboard?.readText && <button type="button" className="secondaire petit" onClick={async () => { try { const t = (await navigator.clipboard.readText()).trim(); if (t) set('lien', t) } catch { /* refusé */ } }}>Coller</button>}
+          </div>
+          {e.lien && /^https?:\/\//i.test(e.lien.trim()) && <a className="lien-test" href={e.lien.trim()} target="_blank" rel="noreferrer">Ouvrir le lien ↗</a>}
+        </label>
         <input placeholder="Note (modèle, couleur…)" value={e.note ?? ''} onChange={ev => set('note', ev.target.value)} />
         <label className="check"><input type="checkbox" checked={!!e.essentiel} onChange={ev => set('essentiel', ev.target.checked)} /> ⭐ {mode === 'naissance' ? 'Prioritaire' : 'Indispensable'}</label>
         {err && <p className="erreur">{err}</p>}
         <div className="actions">
           {e.id && <button type="button" className="danger" onClick={suppr}>Retirer</button>}
           <button type="button" className="secondaire" onClick={onClose}>Annuler</button>
-          <button>Enregistrer</button>
+          <button disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</button>
         </div>
       </form>
     </div>

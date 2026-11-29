@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import Equipement from './Equipement'
+import { envoyerPhoto } from './photos'
 import { abonner, estInstallee, estIOS, lancerInstallation, peutInviter } from './installer'
 
 export const TAILLES = ['Prématuré', 'Naissance', '1 mois', '3 mois', '6 mois', '9 mois', '12 mois', '18 mois', '24 mois', 'Taille unique']
@@ -34,28 +35,6 @@ type Vetement = { id: string; enfant_id: string; categorie: string; taille: stri
 const memo = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* ignore */ } },
-}
-
-// Compresse la photo avant envoi : 1024 px max, JPEG, qualité baissée jusqu'à passer sous ~200 Ko
-async function compresser(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions).catch(() => createImageBitmap(file)).catch(() => null)
-  if (!img) return file
-  const max = 1024
-  const r = Math.min(1, max / Math.max(img.width, img.height))
-  const c = document.createElement('canvas')
-  c.width = Math.round(img.width * r); c.height = Math.round(img.height * r)
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height)
-  ctx.drawImage(img, 0, 0, c.width, c.height)
-  img.close?.()
-  const enJpeg = (q: number) => new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', q))
-  let meilleur: Blob | null = null
-  for (const q of [0.72, 0.6, 0.5, 0.4]) {
-    const b = await enJpeg(q)
-    if (b) meilleur = b
-    if (b && b.size <= 200 * 1024) break
-  }
-  return meilleur ?? file
 }
 
 export default function App() {
@@ -325,13 +304,6 @@ async function supprimerVetement(v: Vetement) {
   await supabase.from('vetements').delete().eq('id', v.id)
 }
 
-async function envoyerPhoto(foyerId: string, f: File) {
-  const blob = await compresser(f)
-  const chemin = `${foyerId}/${crypto.randomUUID()}.jpg`
-  const up = await supabase.storage.from('photos').upload(chemin, blob, { contentType: 'image/jpeg' })
-  if (up.error) throw up.error
-  return chemin
-}
 
 function Liste({ lecture, categories, enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }: { lecture: boolean; categories: string[]; enfant: Enfant; vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onAjout: (c: string, t?: string) => void; onZoom: (u: string) => void }) {
   const [filtre, setFiltre] = useState('')
