@@ -479,7 +479,7 @@ function Liste({ categories, enfant, vetements, photos, onChange, onEdit, onAjou
                           <label>🖼️<span>Galerie</span><input type="file" accept="image/*" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>
                         </>}</div>}
                     <div className="piece-txt" onClick={() => onEdit(v)}>
-                      <span>{v.description || v.categorie}</span>
+                      <span>{v.description || v.categorie}{v.quantite > 1 ? ` · lot de ${v.quantite}` : ''}</span>
                       <small>{PROVENANCES[v.provenance] ?? v.provenance}{v.offert_par ? ` · ${v.offert_par}` : ''}</small>
                     </div>
                     <button className={v.lave ? 'etiquette lave' : 'etiquette'} onClick={() => toggleLave(v)}>{v.lave ? 'Lavé ✓' : 'À laver'}</button>
@@ -522,10 +522,11 @@ function Liste({ categories, enfant, vetements, photos, onChange, onEdit, onAjou
 }
 
 function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onClose, onSaved }: { categories: string[]; nouvelleCategorie: () => Promise<string | null>; enfant: Enfant; init: Partial<Vetement>; photoUrl?: string; onClose: () => void; onSaved: () => void }) {
-  const [v, setV] = useState<Partial<Vetement>>({ categorie: CATEGORIES[0], taille: 'Naissance', quantite: 1, provenance: 'achat', lave: false, ...init })
+  const [v, setV] = useState<Partial<Vetement>>({ categorie: CATEGORIES[0], taille: 'Naissance', quantite: separer && !v.id ? 1 : nbPieces, provenance: 'achat', lave: false, ...init })
   const [fichier, setFichier] = useState<File | null>(null)
   const [apercu, setApercu] = useState<string | undefined>(photoUrl)
   const [retirer, setRetirer] = useState(false)
+  const [separer, setSeparer] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (k: keyof Vetement, val: unknown) => setV(p => ({ ...p, [k]: val }))
@@ -537,7 +538,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
   async function save(e: React.FormEvent) {
     e.preventDefault(); setErr('')
     const nbPieces = Number(v.quantite) || 0
-    if (!v.id && nbPieces < 1) { setErr('Indique au moins 1 pièce à ajouter.'); return }
+    if (nbPieces < 1) { setErr('Indique une quantité d\'au moins 1.'); return }
     setBusy(true)
     let photo_path = v.photo_path ?? null
     const ancienne = init.photo_path ?? null
@@ -546,7 +547,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
       catch (e) { setErr('Photo : ' + (e as Error).message); setBusy(false); return }
     } else if (retirer) photo_path = null
     const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: v.categorie, taille: v.taille, description: v.description || null, quantite: 1, provenance: v.provenance, offert_par: v.provenance === 'achat' ? null : (v.offert_par || null), lave: !!v.lave, photo_path }
-    const n = v.id ? 1 : Math.min(50, nbPieces)
+    const n = v.id || !separer ? 1 : Math.min(50, nbPieces)
     const lignes = Array.from({ length: n }, (_, i) => ({ ...row, photo_path: i === 0 ? photo_path : null }))
     const { error } = v.id ? await supabase.from('vetements').update(row).eq('id', v.id) : await supabase.from('vetements').insert(lignes)
     if (error) { setErr(error.message); setBusy(false); return }
@@ -580,7 +581,8 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
         </select>
         <div className="puces">{TAILLES.map(t => <button type="button" key={t} className={v.taille === t ? 'puce actif' : 'puce'} onClick={() => set('taille', t)}>{t}</button>)}</div>
         <input placeholder="Description (couleur, marque…)" value={v.description ?? ''} onChange={e => set('description', e.target.value)} />
-        {!v.id && <label>Nombre de pièces identiques<input type="number" min={0} max={50} inputMode="numeric" value={(v.quantite as number | '' | undefined) ?? ''} onChange={e => set('quantite', e.target.value === '' ? '' : Math.min(50, Math.max(0, Math.floor(+e.target.value))))} /><small>Chacune aura sa propre fiche, pour ajouter sa photo ensuite.</small></label>}
+        <label>Quantité (ex : nombre de paires dans un lot)<input type="number" min={0} max={99} inputMode="numeric" value={(v.quantite as number | '' | undefined) ?? ''} onChange={e => set('quantite', e.target.value === '' ? '' : Math.min(99, Math.max(0, Math.floor(+e.target.value))))} /></label>
+        {!v.id && (Number(v.quantite) || 0) > 1 && <label className="check"><input type="checkbox" checked={separer} onChange={e => setSeparer(e.target.checked)} /> Créer une fiche par pièce (pour photographier chacune)</label>}
         <div className="puces">{Object.entries(PROVENANCES).map(([k, l]) => <button type="button" key={k} className={v.provenance === k ? 'puce actif' : 'puce'} onClick={() => set('provenance', k)}>{l}</button>)}</div>
         {v.provenance !== 'achat' && <input placeholder={v.provenance === 'cadeau' ? 'Offert par…' : 'Prêté par…'} value={v.offert_par ?? ''} onChange={e => set('offert_par', e.target.value)} />}
         <label className="check"><input type="checkbox" checked={!!v.lave} onChange={e => set('lave', e.target.checked)} /> Déjà lavé</label>
