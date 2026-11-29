@@ -92,3 +92,5 @@ button.statut { background:none; padding:4px; font-size:1.3rem; min-width:36px; 
 .bandeau { display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--bord); border-radius:14px; padding:10px 12px; margin-bottom:12px; }
 .bandeau span { flex:1; font-size:.92rem; } .bandeau button { padding:8px 12px; } .bandeau .lien { margin:0; padding:4px; }
 @media (display-mode: standalone) { .page { padding-top: max(16px, env(safe-area-inset-top)); } }
+.onglets button { font-size:.8rem; line-height:1.15; padding:8px 3px; }
+.champ-titre { margin-bottom:-6px; }

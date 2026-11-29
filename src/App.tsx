@@ -213,7 +213,7 @@ function joursAvant(d: string | null) {
 }
 
 function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer: Foyer; enfants: Enfant[]; enfant: Enfant; choisir: (id: string) => void; rechargerEnfants: () => Promise<void> }) {
-  const [onglet, setOnglet] = useState<'dressing' | 'equip' | 'reglages'>('dressing')
+  const [onglet, setOnglet] = useState<'dressing' | 'equip' | 'naissance' | 'reglages'>('dressing')
   const [vetements, setVetements] = useState<Vetement[]>([])
   const [photos, setPhotos] = useState<Record<string, string>>({})
   const [ajout, setAjout] = useState<Partial<Vetement> | null>(null)
@@ -276,10 +276,12 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
       <nav className="onglets">
         <button className={onglet === 'dressing' ? 'actif' : ''} onClick={() => setOnglet('dressing')}>Dressing</button>
         <button className={onglet === 'equip' ? 'actif' : ''} onClick={() => setOnglet('equip')}>Équipement</button>
+        <button className={onglet === 'naissance' ? 'actif' : ''} onClick={() => setOnglet('naissance')}>Liste de naissance</button>
         <button className={onglet === 'reglages' ? 'actif' : ''} onClick={() => setOnglet('reglages')}>Réglages</button>
       </nav>
       {onglet === 'dressing' && <Liste categories={categories} enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
-      {onglet === 'equip' && <Equipement enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
+      {onglet === 'equip' && <Equipement key={'e' + enfant.id} enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
+      {onglet === 'naissance' && <Equipement key={'n' + enfant.id} mode="naissance" enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
       {onglet === 'reglages' && <Reglages foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
       {onglet === 'dressing' && <button className="fab" onClick={() => setAjout({})}>＋</button>}
       {ajout && <Formulaire categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}

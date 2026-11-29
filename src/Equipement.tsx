@@ -5,12 +5,23 @@ type Enfant = { id: string; foyer_id: string; prenom: string }
 type Statut = 'a_trouver' | 'reserve' | 'obtenu'
 type Equip = { id: string; section: string; nom: string; quantite: number; statut: Statut; offert_par: string | null; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; ordre: number }
 
-export const SECTIONS = ['Sommeil', 'Balades & voiture', 'Change & toilette', 'Repas', 'Santé & soins', 'Éveil & maison', 'Autre']
-const STATUTS: Record<Statut, { label: string; icone: string }> = {
-  a_trouver: { label: 'À trouver', icone: '⬜️' },
-  reserve: { label: 'Réservé', icone: '🎁' },
-  obtenu: { label: "On l'a", icone: '✅' },
+export type Mode = 'equipement' | 'naissance'
+type Config = { titre: string; sections: string[]; statuts: Record<Statut, { label: string; icone: string }>; exemple: string; exempleCat: string }
+const CONFIG: Record<Mode, Config> = {
+  equipement: {
+    titre: 'Équipement',
+    sections: ['Sommeil', 'Balades & voiture', 'Change & toilette', 'Repas', 'Santé & soins', 'Éveil & maison', 'Autre'],
+    statuts: { a_trouver: { label: 'À trouver', icone: '⬜️' }, reserve: { label: 'Réservé', icone: '🎁' }, obtenu: { label: "On l'a", icone: '✅' } },
+    exemple: 'Nom (ex : Poussette, Lit cododo…)', exempleCat: 'Chambre, Sécurité, Voyage…',
+  },
+  naissance: {
+    titre: 'Liste de naissance',
+    sections: ['Vêtements', 'Sommeil', 'Balades & voiture', 'Repas', 'Bain & change', 'Jouets & éveil', 'Chambre & déco', 'Livres', 'Autre'],
+    statuts: { a_trouver: { label: 'Souhaité', icone: '💭' }, reserve: { label: 'Réservé', icone: '🎁' }, obtenu: { label: 'Reçu', icone: '✅' } },
+    exemple: 'Produit (ex : Mobile musical, Tapis d\'éveil…)', exempleCat: 'Bijoux, Souvenirs, Cadeaux de naissance…',
+  },
 }
+export const SECTIONS = CONFIG.equipement.sections
 const SUIVANT: Record<Statut, Statut> = { a_trouver: 'reserve', reserve: 'obtenu', obtenu: 'a_trouver' }
 
 // [section, nom, quantité, indispensable]
@@ -72,22 +83,24 @@ function listeRecommandee(saison: string): Ligne[] {
   return l
 }
 
-export default function Equipement({ enfant, saison }: { enfant: Enfant; saison: string }) {
+export default function Equipement({ enfant, saison, mode = 'equipement' }: { enfant: Enfant; saison: string; mode?: Mode }) {
+  const cfg = CONFIG[mode]
+  const STATUTS = cfg.statuts
   const [items, setItems] = useState<Equip[] | null>(null)
   const [filtre, setFiltre] = useState<Statut | ''>('')
   const [edit, setEdit] = useState<Partial<Equip> | null>(null)
   const [perso, setPerso] = useState<string[]>([])
   async function chargerPerso() {
-    const { data } = await supabase.from('categories_perso').select('nom').eq('foyer_id', enfant.foyer_id).eq('type', 'equipement').order('created_at')
+    const { data } = await supabase.from('categories_perso').select('nom').eq('foyer_id', enfant.foyer_id).eq('type', mode).order('created_at')
     setPerso((data ?? []).map(d => d.nom as string))
   }
-  useEffect(() => { chargerPerso() }, [enfant.foyer_id])
-  const toutesSections = [...SECTIONS.filter(s => s !== 'Autre'), ...perso.filter(p => !SECTIONS.includes(p)), 'Autre']
+  useEffect(() => { chargerPerso() }, [enfant.foyer_id, mode])
+  const toutesSections = [...cfg.sections.filter(s => s !== 'Autre'), ...perso.filter(p => !cfg.sections.includes(p)), 'Autre']
   async function nouvelleSection(): Promise<string | null> {
-    const nom = prompt('Nom de la nouvelle catégorie (ex : Chambre, Sécurité, Voyage…)')?.trim()
+    const nom = prompt(`Nom de la nouvelle catégorie (ex : ${cfg.exempleCat})`)?.trim()
     if (!nom) return null
     if (!toutesSections.includes(nom)) {
-      const { error } = await supabase.from('categories_perso').insert({ foyer_id: enfant.foyer_id, nom, type: 'equipement' })
+      const { error } = await supabase.from('categories_perso').insert({ foyer_id: enfant.foyer_id, nom, type: mode })
       if (error && error.code !== '23505') { alert(error.message); return null }
       await chargerPerso()
     }
@@ -95,23 +108,23 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
   }
 
   async function charger() {
-    const { data } = await supabase.from('equipements').select('*').eq('enfant_id', enfant.id).order('ordre').order('created_at')
+    const { data } = await supabase.from('equipements').select('*').eq('enfant_id', enfant.id).eq('liste', mode).order('ordre').order('created_at')
     setItems((data ?? []) as Equip[])
   }
   useEffect(() => {
     charger()
-    const ch = supabase.channel('e-' + enfant.id)
+    const ch = supabase.channel(mode + '-' + enfant.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'equipements', filter: `enfant_id=eq.${enfant.id}` }, charger)
       .subscribe()
     return () => { supabase.removeChannel(ch) }
-  }, [enfant.id])
+  }, [enfant.id, mode])
 
   async function remplir() {
     const existants = new Set((items ?? []).map(i => i.nom.toLowerCase()))
     const lignes = listeRecommandee(saison).filter(([, nom]) => !existants.has(nom.toLowerCase()))
     if (!lignes.length) { alert('Tout est déjà dans la liste.'); return }
     if (items?.length && !confirm(`Ajouter ${lignes.length} article(s) recommandé(s) qui manquent ? Rien de ce que vous avez déjà ne sera modifié.`)) return
-    await supabase.from('equipements').insert(lignes.map(([section, nom, quantite, essentiel], i) => ({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, section, nom, quantite, essentiel, ordre: i })))
+    await supabase.from('equipements').insert(lignes.map(([section, nom, quantite, essentiel], i) => ({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, liste: 'equipement', section, nom, quantite, essentiel, ordre: i })))
     charger()
   }
   async function changerStatut(e: Equip) {
@@ -121,13 +134,21 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
   if (items === null) return <p className="vide">Chargement…</p>
   if (items.length === 0) return (
     <section>
-      <div className="carte">
-        <h2>Liste de naissance</h2>
-        <p>Tout l'équipement pour l'arrivée de {enfant.prenom} : poussette, cododo, siège auto, change, bain, repas… Les indispensables sont signalés, et la liste s'adapte à la saison ({saison.toLowerCase()}).</p>
-        <button onClick={remplir}>✨ Créer la liste recommandée</button>
-        <button className="secondaire" onClick={() => setEdit({ section: SECTIONS[0] })}>Commencer avec une liste vide</button>
-      </div>
-      {edit && <Fiche sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+      {mode === 'equipement' ? (
+        <div className="carte">
+          <h2>Équipement</h2>
+          <p>Tout l'équipement pour l'arrivée de {enfant.prenom} : poussette, cododo, siège auto, change, bain, repas… Les indispensables sont signalés, et la liste s'adapte à la saison ({saison.toLowerCase()}).</p>
+          <button onClick={remplir}>✨ Créer la liste recommandée</button>
+          <button className="secondaire" onClick={() => setEdit({ section: toutesSections[0] })}>Commencer avec une liste vide</button>
+        </div>
+      ) : (
+        <div className="carte">
+          <h2>Liste de naissance</h2>
+          <p>Les cadeaux que vous aimeriez recevoir pour {enfant.prenom}. Pour chaque produit : sa catégorie, un lien, un prix, et qui l'a réservé.</p>
+          <button onClick={() => setEdit({ section: toutesSections[0] })}>＋ Ajouter un produit</button>
+        </div>
+      )}
+      {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
 
@@ -143,11 +164,11 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
   return (
     <section>
       <div className="carte">
-        <div className="progres-titre"><strong>Liste de naissance</strong><span>{ok}/{items.length} · {pct}%</span></div>
+        <div className="progres-titre"><strong>{cfg.titre}</strong><span>{ok}/{items.length} · {pct}%</span></div>
         <div className="barre"><div style={{ width: pct + '%' }} /></div>
-        <small className="note">✅ {compte('obtenu')} on l'a · 🎁 {compte('reserve')} réservé{compte('reserve') > 1 ? 's' : ''} · ⬜️ {compte('a_trouver')} à trouver</small>
+        <small className="note">{(['obtenu', 'reserve', 'a_trouver'] as Statut[]).map(st => `${STATUTS[st].icone} ${compte(st)} ${STATUTS[st].label.toLowerCase()}`).join(' · ')}</small>
         {essentielsManquants > 0 && <p className="info">⭐ {essentielsManquants} indispensable{essentielsManquants > 1 ? 's' : ''} encore à trouver</p>}
-        {budget > 0 && <p className="info">💶 Reste à acheter : environ {budget.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €</p>}
+        {budget > 0 && <p className="info">💶 {mode === 'naissance' ? 'Reste non réservé' : 'Reste à acheter'} : environ {budget.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €</p>}
       </div>
       <div className="puces">
         <button className={filtre === '' ? 'puce actif' : 'puce'} onClick={() => setFiltre('')}>Tout</button>
@@ -172,24 +193,26 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
         </div>
       ))}
       <div className="actions-bas">
-        <button className="secondaire" onClick={() => setEdit({ section: SECTIONS[0] })}>＋ Ajouter un article</button>
-        <button className="secondaire" onClick={remplir}>✨ Compléter avec la liste recommandée</button>
+        <button className="secondaire" onClick={() => setEdit({ section: toutesSections[0] })}>{mode === 'naissance' ? '＋ Ajouter un produit' : '＋ Ajouter un article'}</button>
+        {mode === 'equipement' && <button className="secondaire" onClick={remplir}>✨ Compléter avec la liste recommandée</button>}
       </div>
-      {edit && <Fiche sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+      {edit && <Fiche mode={mode} sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
 }
 
-function Fiche({ sections, nouvelleSection, enfant, init, onClose, onSaved }: { sections: string[]; nouvelleSection: () => Promise<string | null>; enfant: Enfant; init: Partial<Equip>; onClose: () => void; onSaved: () => void }) {
+function Fiche({ mode, sections, nouvelleSection, enfant, init, onClose, onSaved }: { mode: Mode; sections: string[]; nouvelleSection: () => Promise<string | null>; enfant: Enfant; init: Partial<Equip>; onClose: () => void; onSaved: () => void }) {
   const [e, setE] = useState<Partial<Equip>>({ quantite: 1, statut: 'a_trouver', essentiel: false, ...init })
   const [err, setErr] = useState('')
+  const cfg = CONFIG[mode]
+  const STATUTS = cfg.statuts
   const set = (k: keyof Equip, v: unknown) => setE(p => ({ ...p, [k]: v }))
   async function save(ev: React.FormEvent) {
     ev.preventDefault()
     let lien = (e.lien ?? '').trim()
     if (lien && !/^https?:\/\//i.test(lien)) lien = 'https://' + lien
-    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, section: e.section || 'Autre', nom: (e.nom ?? '').trim(), quantite: Number(e.quantite) || 0, statut: e.statut, offert_par: e.statut === 'a_trouver' ? null : (e.offert_par?.trim() || null), prix: e.prix ? Number(e.prix) : null, lien: lien || null, note: e.note?.trim() || null, essentiel: !!e.essentiel }
-    if (!row.nom) { setErr('Donne un nom à l\'article.'); return }
+    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, liste: mode, section: e.section || 'Autre', nom: (e.nom ?? '').trim(), quantite: Number(e.quantite) || 0, statut: e.statut, offert_par: e.statut === 'a_trouver' ? null : (e.offert_par?.trim() || null), prix: e.prix ? Number(e.prix) : null, lien: lien || null, note: e.note?.trim() || null, essentiel: !!e.essentiel }
+    if (!row.nom) { setErr(mode === 'naissance' ? 'Donne un nom au produit.' : 'Donne un nom à l\'article.'); return }
     const { error } = e.id ? await supabase.from('equipements').update(row).eq('id', e.id) : await supabase.from('equipements').insert({ ...row, ordre: 999 })
     error ? setErr(error.message) : onSaved()
   }
@@ -200,8 +223,9 @@ function Fiche({ sections, nouvelleSection, enfant, init, onClose, onSaved }: { 
   return (
     <div className="modal" onClick={onClose}>
       <form className="carte feuille" onClick={ev => ev.stopPropagation()} onSubmit={save}>
-        <h2>{e.id ? 'Modifier' : 'Ajouter un article'}</h2>
-        <input placeholder="Nom (ex : Poussette, Lit cododo…)" value={e.nom ?? ''} onChange={ev => set('nom', ev.target.value)} />
+        <h2>{e.id ? 'Modifier' : mode === 'naissance' ? 'Ajouter un produit' : 'Ajouter un article'}</h2>
+        <input placeholder={cfg.exemple} value={e.nom ?? ''} onChange={ev => set('nom', ev.target.value)} />
+        <label className="champ-titre">Catégorie</label>
         <select value={e.section} onChange={async ev => {
           if (ev.target.value === '__new__') { const n = await nouvelleSection(); if (n) set('section', n) }
           else set('section', ev.target.value)
@@ -211,14 +235,14 @@ function Fiche({ sections, nouvelleSection, enfant, init, onClose, onSaved }: { 
           <option value="__new__">＋ Ajouter une catégorie…</option>
         </select>
         <div className="puces">{(Object.keys(STATUTS) as Statut[]).map(s => <button type="button" key={s} className={e.statut === s ? 'puce actif' : 'puce'} onClick={() => set('statut', s)}>{STATUTS[s].icone} {STATUTS[s].label}</button>)}</div>
-        {e.statut !== 'a_trouver' && <input placeholder={e.statut === 'reserve' ? 'Réservé par… (ex : Mamie)' : 'Offert / prêté par… (facultatif)'} value={e.offert_par ?? ''} onChange={ev => set('offert_par', ev.target.value)} />}
+        {e.statut !== 'a_trouver' && <input placeholder={e.statut === 'reserve' ? 'Réservé par… (ex : Mamie)' : mode === 'naissance' ? 'Offert par… (facultatif)' : 'Offert / prêté par… (facultatif)'} value={e.offert_par ?? ''} onChange={ev => set('offert_par', ev.target.value)} />}
         <div className="deux">
           <label>Quantité<input type="number" min={0} inputMode="numeric" value={(e.quantite as number | '' | undefined) ?? ''} onChange={ev => set('quantite', ev.target.value === '' ? '' : Math.max(0, Math.floor(+ev.target.value)))} /></label>
           <label>Prix estimé (€)<input type="number" min={0} step="0.01" inputMode="decimal" value={e.prix ?? ''} onChange={ev => set('prix', ev.target.value === '' ? null : ev.target.value)} /></label>
         </div>
         <input type="url" inputMode="url" placeholder="Lien vers le produit (facultatif)" value={e.lien ?? ''} onChange={ev => set('lien', ev.target.value)} />
         <input placeholder="Note (modèle, couleur…)" value={e.note ?? ''} onChange={ev => set('note', ev.target.value)} />
-        <label className="check"><input type="checkbox" checked={!!e.essentiel} onChange={ev => set('essentiel', ev.target.checked)} /> ⭐ Indispensable</label>
+        <label className="check"><input type="checkbox" checked={!!e.essentiel} onChange={ev => set('essentiel', ev.target.checked)} /> ⭐ {mode === 'naissance' ? 'Prioritaire' : 'Indispensable'}</label>
         {err && <p className="erreur">{err}</p>}
         <div className="actions">
           {e.id && <button type="button" className="danger" onClick={suppr}>Retirer</button>}
