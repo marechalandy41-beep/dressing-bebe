@@ -84,3 +84,8 @@ label small { font-size:.78rem; }
 .piece-photo label { flex:1; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; cursor:pointer; color:var(--doux); font-size:1.6rem; }
 .piece-photo label + label { border-left:1px dashed var(--bord); }
 .note { color:var(--doux); font-size:.78rem; }
+.onglets button { font-size:.88rem; padding:9px 4px; }
+button.statut { background:none; padding:4px; font-size:1.3rem; min-width:36px; }
+.lien-ext { color:var(--accent); font-size:1.2rem; text-decoration:none; padding:4px 8px; }
+.actions-bas { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.deux { display:flex; gap:8px; } .deux label { flex:1; }

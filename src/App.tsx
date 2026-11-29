@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
+import Equipement from './Equipement'
 
 export const TAILLES = ['Prématuré', 'Naissance', '1 mois', '3 mois', '6 mois', '9 mois', '12 mois', '18 mois', '24 mois']
 export const CATEGORIES = [
@@ -245,7 +246,7 @@ function joursAvant(d: string | null) {
 }
 
 function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer: Foyer; enfants: Enfant[]; enfant: Enfant; choisir: (id: string) => void; rechargerEnfants: () => Promise<void> }) {
-  const [onglet, setOnglet] = useState<'prep' | 'dressing' | 'reglages'>('prep')
+  const [onglet, setOnglet] = useState<'prep' | 'dressing' | 'equip' | 'reglages'>('prep')
   const [vetements, setVetements] = useState<Vetement[]>([])
   const [objectifs, setObjectifs] = useState<Objectif[]>([])
   const [photos, setPhotos] = useState<Record<string, string>>({})
@@ -311,12 +312,14 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
       <nav className="onglets">
         <button className={onglet === 'prep' ? 'actif' : ''} onClick={() => setOnglet('prep')}>Préparation</button>
         <button className={onglet === 'dressing' ? 'actif' : ''} onClick={() => setOnglet('dressing')}>Dressing</button>
+        <button className={onglet === 'equip' ? 'actif' : ''} onClick={() => setOnglet('equip')}>Équipement</button>
         <button className={onglet === 'reglages' ? 'actif' : ''} onClick={() => setOnglet('reglages')}>Réglages</button>
       </nav>
       {onglet === 'prep' && <Preparation categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} vetements={vetements} objectifs={objectifs} onChange={charger} onAjout={(c, t) => setAjout({ categorie: c, taille: t })} />}
       {onglet === 'dressing' && <Liste categories={categories} enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
+      {onglet === 'equip' && <Equipement enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
       {onglet === 'reglages' && <Reglages foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
-      {onglet !== 'reglages' && <button className="fab" onClick={() => setAjout({})}>＋</button>}
+      {(onglet === 'prep' || onglet === 'dressing') && <button className="fab" onClick={() => setAjout({})}>＋</button>}
       {ajout && <Formulaire categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
       {nouvelEnfant && (
         <div className="modal" onClick={() => setNouvelEnfant(false)}>

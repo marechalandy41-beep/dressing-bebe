@@ -1,0 +1,207 @@
+import { useEffect, useState } from 'react'
+import { supabase } from './supabase'
+
+type Enfant = { id: string; foyer_id: string; prenom: string }
+type Statut = 'a_trouver' | 'reserve' | 'obtenu'
+type Equip = { id: string; section: string; nom: string; quantite: number; statut: Statut; offert_par: string | null; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; ordre: number }
+
+export const SECTIONS = ['Sommeil', 'Balades & voiture', 'Change & toilette', 'Repas', 'Santé & soins', 'Éveil & maison', 'Autre']
+const STATUTS: Record<Statut, { label: string; icone: string }> = {
+  a_trouver: { label: 'À trouver', icone: '⬜️' },
+  reserve: { label: 'Réservé', icone: '🎁' },
+  obtenu: { label: "On l'a", icone: '✅' },
+}
+const SUIVANT: Record<Statut, Statut> = { a_trouver: 'reserve', reserve: 'obtenu', obtenu: 'a_trouver' }
+
+// [section, nom, quantité, indispensable]
+type Ligne = [string, string, number, boolean]
+function listeRecommandee(saison: string): Ligne[] {
+  const froid = saison === 'Hiver' || saison === 'Automne'
+  const chaud = saison === 'Été'
+  const l: Ligne[] = [
+    ['Sommeil', 'Lit cododo (ou berceau)', 1, true],
+    ['Sommeil', 'Matelas ferme adapté au lit', 1, true],
+    ['Sommeil', 'Draps housse', 3, true],
+    ['Sommeil', 'Alèses', 2, false],
+    ['Sommeil', 'Lit à barreaux (pour plus tard)', 1, false],
+    ['Sommeil', 'Babyphone', 1, false],
+    ['Sommeil', 'Veilleuse', 1, false],
+    ['Sommeil', 'Thermomètre de chambre', 1, false],
+    ['Balades & voiture', 'Siège auto coque (groupe 0+), obligatoire pour la sortie de maternité', 1, true],
+    ['Balades & voiture', 'Poussette', 1, true],
+    ['Balades & voiture', 'Nacelle (ou poussette qui s\'allonge à plat)', 1, false],
+    ['Balades & voiture', 'Porte-bébé ou écharpe de portage', 1, false],
+    ['Balades & voiture', 'Sac à langer', 1, false],
+    ['Balades & voiture', 'Matelas à langer nomade', 1, false],
+    ['Balades & voiture', 'Pare-soleil de voiture', 2, false],
+    ['Change & toilette', 'Table ou commode à langer', 1, true],
+    ['Change & toilette', 'Matelas à langer + housses', 1, true],
+    ['Change & toilette', 'Couches taille 1 (ou lavables)', 1, true],
+    ['Change & toilette', 'Liniment oléo-calcaire', 1, true],
+    ['Change & toilette', 'Carrés de coton / lingettes lavables', 1, true],
+    ['Change & toilette', 'Poubelle à couches', 1, false],
+    ['Change & toilette', 'Baignoire bébé ou transat de bain', 1, true],
+    ['Change & toilette', 'Thermomètre de bain', 1, true],
+    ['Change & toilette', 'Capes de bain', 3, true],
+    ['Change & toilette', 'Gant de toilette', 3, false],
+    ['Change & toilette', 'Savon / gel lavant doux bébé', 1, true],
+    ['Change & toilette', 'Brosse douce et peigne', 1, false],
+    ['Change & toilette', 'Ciseaux à bouts ronds ou coupe-ongles bébé', 1, false],
+    ['Repas', 'Biberons', 4, false],
+    ['Repas', 'Goupillon', 1, false],
+    ['Repas', 'Stérilisateur (facultatif)', 1, false],
+    ['Repas', 'Chauffe-biberon (facultatif)', 1, false],
+    ['Repas', 'Coussin d\'allaitement', 1, false],
+    ['Repas', 'Tire-lait', 1, false],
+    ['Repas', 'Coussinets d\'allaitement', 1, false],
+    ['Repas', 'Langes en coton', 6, true],
+    ['Santé & soins', 'Thermomètre bébé', 1, true],
+    ['Santé & soins', 'Sérum physiologique en dosettes', 1, true],
+    ['Santé & soins', 'Mouche-bébé', 1, true],
+    ['Santé & soins', 'Compresses stériles', 1, true],
+    ['Santé & soins', 'Antiseptique (soin du cordon, selon la maternité)', 1, false],
+    ['Santé & soins', 'Crème pour le change', 1, false],
+    ['Éveil & maison', 'Transat', 1, false],
+    ['Éveil & maison', 'Tapis d\'éveil', 1, false],
+    ['Éveil & maison', 'Doudou', 1, false],
+    ['Éveil & maison', 'Tétines (si vous en voulez)', 2, false],
+    ['Éveil & maison', 'Mobile pour le lit', 1, false],
+  ]
+  if (froid) l.push(['Balades & voiture', 'Chancelière ou nid d\'ange de poussette', 1, true], ['Balades & voiture', 'Habillage pluie de poussette', 1, false])
+  if (chaud) l.push(['Balades & voiture', 'Ombrelle de poussette', 1, false], ['Balades & voiture', 'Moustiquaire de poussette', 1, false], ['Sommeil', 'Ventilateur silencieux', 1, false])
+  return l
+}
+
+export default function Equipement({ enfant, saison }: { enfant: Enfant; saison: string }) {
+  const [items, setItems] = useState<Equip[] | null>(null)
+  const [filtre, setFiltre] = useState<Statut | ''>('')
+  const [edit, setEdit] = useState<Partial<Equip> | null>(null)
+
+  async function charger() {
+    const { data } = await supabase.from('equipements').select('*').eq('enfant_id', enfant.id).order('ordre').order('created_at')
+    setItems((data ?? []) as Equip[])
+  }
+  useEffect(() => {
+    charger()
+    const ch = supabase.channel('e-' + enfant.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'equipements', filter: `enfant_id=eq.${enfant.id}` }, charger)
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [enfant.id])
+
+  async function remplir() {
+    const existants = new Set((items ?? []).map(i => i.nom.toLowerCase()))
+    const lignes = listeRecommandee(saison).filter(([, nom]) => !existants.has(nom.toLowerCase()))
+    if (!lignes.length) { alert('Tout est déjà dans la liste.'); return }
+    if (items?.length && !confirm(`Ajouter ${lignes.length} article(s) recommandé(s) qui manquent ? Rien de ce que vous avez déjà ne sera modifié.`)) return
+    await supabase.from('equipements').insert(lignes.map(([section, nom, quantite, essentiel], i) => ({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, section, nom, quantite, essentiel, ordre: i })))
+    charger()
+  }
+  async function changerStatut(e: Equip) {
+    await supabase.from('equipements').update({ statut: SUIVANT[e.statut] }).eq('id', e.id); charger()
+  }
+
+  if (items === null) return <p className="vide">Chargement…</p>
+  if (items.length === 0) return (
+    <section>
+      <div className="carte">
+        <h2>Liste de naissance</h2>
+        <p>Tout l'équipement pour l'arrivée de {enfant.prenom} : poussette, cododo, siège auto, change, bain, repas… Les indispensables sont signalés, et la liste s'adapte à la saison ({saison.toLowerCase()}).</p>
+        <button onClick={remplir}>✨ Créer la liste recommandée</button>
+        <button className="secondaire" onClick={() => setEdit({ section: SECTIONS[0] })}>Commencer avec une liste vide</button>
+      </div>
+      {edit && <Fiche enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+    </section>
+  )
+
+  const compte = (s: Statut) => items.filter(i => i.statut === s).length
+  const ok = compte('obtenu') + compte('reserve')
+  const pct = Math.round((ok / items.length) * 100)
+  const essentielsManquants = items.filter(i => i.essentiel && i.statut === 'a_trouver').length
+  const budget = items.filter(i => i.statut === 'a_trouver' && i.prix).reduce((s, i) => s + Number(i.prix) * i.quantite, 0)
+  const visibles = items.filter(i => !filtre || i.statut === filtre)
+  const sections = [...SECTIONS, ...items.map(i => i.section).filter(s => !SECTIONS.includes(s))]
+  const groupes = [...new Set(sections)].map(s => ({ s, l: visibles.filter(i => i.section === s) })).filter(g => g.l.length)
+
+  return (
+    <section>
+      <div className="carte">
+        <div className="progres-titre"><strong>Liste de naissance</strong><span>{ok}/{items.length} · {pct}%</span></div>
+        <div className="barre"><div style={{ width: pct + '%' }} /></div>
+        <small className="note">✅ {compte('obtenu')} on l'a · 🎁 {compte('reserve')} réservé{compte('reserve') > 1 ? 's' : ''} · ⬜️ {compte('a_trouver')} à trouver</small>
+        {essentielsManquants > 0 && <p className="info">⭐ {essentielsManquants} indispensable{essentielsManquants > 1 ? 's' : ''} encore à trouver</p>}
+        {budget > 0 && <p className="info">💶 Reste à acheter : environ {budget.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €</p>}
+      </div>
+      <div className="puces">
+        <button className={filtre === '' ? 'puce actif' : 'puce'} onClick={() => setFiltre('')}>Tout</button>
+        {(Object.keys(STATUTS) as Statut[]).map(s => <button key={s} className={filtre === s ? 'puce actif' : 'puce'} onClick={() => setFiltre(s)}>{STATUTS[s].icone} {STATUTS[s].label}</button>)}
+      </div>
+      {groupes.length === 0 && <p className="vide">Rien dans ce filtre.</p>}
+      {groupes.map(g => (
+        <div key={g.s}>
+          <h3 className="groupe">{g.s}</h3>
+          <ul className="liste">
+            {g.l.map(e => (
+              <li key={e.id} className={e.statut === 'obtenu' ? 'fini' : ''}>
+                <button className="statut" onClick={() => changerStatut(e)} title="Changer l'état">{STATUTS[e.statut].icone}</button>
+                <div className="ligne-txt" onClick={() => setEdit(e)}>
+                  <span>{e.essentiel && <span title="Indispensable">⭐ </span>}{e.nom}{e.quantite > 1 ? ` × ${e.quantite}` : ''}</span>
+                  <small>{STATUTS[e.statut].label}{e.offert_par ? ` · ${e.offert_par}` : ''}{e.prix ? ` · ${Number(e.prix).toLocaleString('fr-FR')} €` : ''}{e.note ? ` · ${e.note}` : ''}</small>
+                </div>
+                {e.lien && <a className="lien-ext" href={e.lien} target="_blank" rel="noreferrer">↗</a>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div className="actions-bas">
+        <button className="secondaire" onClick={() => setEdit({ section: SECTIONS[0] })}>＋ Ajouter un article</button>
+        <button className="secondaire" onClick={remplir}>✨ Compléter avec la liste recommandée</button>
+      </div>
+      {edit && <Fiche enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+    </section>
+  )
+}
+
+function Fiche({ enfant, init, onClose, onSaved }: { enfant: Enfant; init: Partial<Equip>; onClose: () => void; onSaved: () => void }) {
+  const [e, setE] = useState<Partial<Equip>>({ quantite: 1, statut: 'a_trouver', essentiel: false, ...init })
+  const [err, setErr] = useState('')
+  const set = (k: keyof Equip, v: unknown) => setE(p => ({ ...p, [k]: v }))
+  async function save(ev: React.FormEvent) {
+    ev.preventDefault()
+    let lien = (e.lien ?? '').trim()
+    if (lien && !/^https?:\/\//i.test(lien)) lien = 'https://' + lien
+    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, section: e.section || 'Autre', nom: (e.nom ?? '').trim(), quantite: e.quantite || 1, statut: e.statut, offert_par: e.statut === 'a_trouver' ? null : (e.offert_par?.trim() || null), prix: e.prix ? Number(e.prix) : null, lien: lien || null, note: e.note?.trim() || null, essentiel: !!e.essentiel }
+    if (!row.nom) { setErr('Donne un nom à l\'article.'); return }
+    const { error } = e.id ? await supabase.from('equipements').update(row).eq('id', e.id) : await supabase.from('equipements').insert({ ...row, ordre: 999 })
+    error ? setErr(error.message) : onSaved()
+  }
+  async function suppr() {
+    if (!e.id || !confirm('Retirer cet article de la liste ?')) return
+    await supabase.from('equipements').delete().eq('id', e.id); onSaved()
+  }
+  return (
+    <div className="modal" onClick={onClose}>
+      <form className="carte feuille" onClick={ev => ev.stopPropagation()} onSubmit={save}>
+        <h2>{e.id ? 'Modifier' : 'Ajouter un article'}</h2>
+        <input placeholder="Nom (ex : Poussette, Lit cododo…)" value={e.nom ?? ''} onChange={ev => set('nom', ev.target.value)} />
+        <select value={e.section} onChange={ev => set('section', ev.target.value)}>{SECTIONS.map(s => <option key={s}>{s}</option>)}</select>
+        <div className="puces">{(Object.keys(STATUTS) as Statut[]).map(s => <button type="button" key={s} className={e.statut === s ? 'puce actif' : 'puce'} onClick={() => set('statut', s)}>{STATUTS[s].icone} {STATUTS[s].label}</button>)}</div>
+        {e.statut !== 'a_trouver' && <input placeholder={e.statut === 'reserve' ? 'Réservé par… (ex : Mamie)' : 'Offert / prêté par… (facultatif)'} value={e.offert_par ?? ''} onChange={ev => set('offert_par', ev.target.value)} />}
+        <div className="deux">
+          <label>Quantité<input type="number" min={1} value={e.quantite} onChange={ev => set('quantite', Math.max(1, +ev.target.value))} /></label>
+          <label>Prix estimé (€)<input type="number" min={0} step="0.01" inputMode="decimal" value={e.prix ?? ''} onChange={ev => set('prix', ev.target.value === '' ? null : ev.target.value)} /></label>
+        </div>
+        <input type="url" inputMode="url" placeholder="Lien vers le produit (facultatif)" value={e.lien ?? ''} onChange={ev => set('lien', ev.target.value)} />
+        <input placeholder="Note (modèle, couleur…)" value={e.note ?? ''} onChange={ev => set('note', ev.target.value)} />
+        <label className="check"><input type="checkbox" checked={!!e.essentiel} onChange={ev => set('essentiel', ev.target.checked)} /> ⭐ Indispensable</label>
+        {err && <p className="erreur">{err}</p>}
+        <div className="actions">
+          {e.id && <button type="button" className="danger" onClick={suppr}>Retirer</button>}
+          <button type="button" className="secondaire" onClick={onClose}>Annuler</button>
+          <button>Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  )
+}
