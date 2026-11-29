@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import Equipement from './Equipement'
+import { abonner, estInstallee, estIOS, lancerInstallation, peutInviter } from './installer'
 
 export const TAILLES = ['Prématuré', 'Naissance', '1 mois', '3 mois', '6 mois', '9 mois', '12 mois', '18 mois', '24 mois', 'Taille unique']
 export const CATEGORIES = [
@@ -263,6 +264,7 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
   const total = vetements.reduce((s, v) => s + v.quantite, 0)
   return (
     <div className="page">
+      <BandeauInstall />
       <div className="puces enfants">
         {enfants.map(e => <button key={e.id} className={e.id === enfant.id ? 'puce actif' : 'puce'} onClick={() => choisir(e.id)}>{e.prenom}</button>)}
         <button className="puce plus" onClick={() => setNouvelEnfant(true)}>＋ Enfant</button>
@@ -479,6 +481,44 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
   )
 }
 
+
+function useInstall() {
+  const [, maj] = useState(0)
+  useEffect(() => abonner(() => maj(x => x + 1)), [])
+  return { installee: estInstallee(), android: peutInviter(), ios: estIOS() }
+}
+
+function CarteInstall() {
+  const { installee, android, ios } = useInstall()
+  const [aide, setAide] = useState(false)
+  if (installee) return <div className="carte"><h2>Application</h2><p className="info">✔ L'application est installée sur cet appareil.</p></div>
+  return (
+    <div className="carte">
+      <h2>📲 Installer l'application</h2>
+      <p>Une icône sur l'écran d'accueil, en plein écran, sans passer par le navigateur.</p>
+      {android && <button onClick={() => lancerInstallation()}>Installer l'application</button>}
+      {!android && ios && <p className="note">Sur iPhone : touche le bouton <strong>Partager</strong> (carré avec une flèche) en bas de Safari, puis <strong>« Sur l'écran d'accueil »</strong>.</p>}
+      {!android && !ios && <>
+        <button className="secondaire" onClick={() => setAide(!aide)}>Comment l'installer ?</button>
+        {aide && <p className="note">Dans Chrome, ouvre le menu ⋮ puis <strong>« Ajouter à l'écran d'accueil »</strong> ou <strong>« Installer l'application »</strong>. Sur iPhone, utilise Safari puis Partager → « Sur l'écran d'accueil ».</p>}
+      </>}
+    </div>
+  )
+}
+
+function BandeauInstall() {
+  const { installee, android } = useInstall()
+  const [ferme, setFerme] = useState(memo.get('bandeau-install') === 'non')
+  if (installee || !android || ferme) return null
+  return (
+    <div className="bandeau">
+      <span>📲 Installer l'appli sur ce téléphone ?</span>
+      <button onClick={() => lancerInstallation()}>Installer</button>
+      <button className="lien" onClick={() => { memo.set('bandeau-install', 'non'); setFerme(true) }}>Plus tard</button>
+    </div>
+  )
+}
+
 function Reglages({ foyer, enfant, nbEnfants, rechargerEnfants }: { foyer: Foyer; enfant: Enfant; nbEnfants: number; rechargerEnfants: () => Promise<void> }) {
   const [invites, setInvites] = useState<string[]>([])
   const [mail, setMail] = useState('')
@@ -508,6 +548,7 @@ function Reglages({ foyer, enfant, nbEnfants, rechargerEnfants }: { foyer: Foyer
   }
   return (
     <section>
+      <CarteInstall />
       <EnfantForm key={enfant.id} foyerId={foyer.id} init={enfant} onSaved={() => { rechargerEnfants() }} />
       <div className="carte">
         <h2>Partager avec la famille</h2>
