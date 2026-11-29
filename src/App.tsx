@@ -237,7 +237,7 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
         <button className={onglet === 'reglages' ? 'actif' : ''} onClick={() => setOnglet('reglages')}>Réglages</button>
       </nav>
       {onglet === 'prep' && <Preparation enfant={enfant} vetements={vetements} objectifs={objectifs} onChange={charger} onAjout={(c, t) => setAjout({ categorie: c, taille: t })} />}
-      {onglet === 'dressing' && <Liste vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onZoom={setZoom} />}
+      {onglet === 'dressing' && <Liste enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
       {onglet === 'reglages' && <Reglages foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
       {onglet !== 'reglages' && <button className="fab" onClick={() => setAjout({})}>＋</button>}
       {ajout && <Formulaire enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
@@ -318,56 +318,104 @@ async function supprimerVetement(v: Vetement) {
   await supabase.from('vetements').delete().eq('id', v.id)
 }
 
-function Liste({ vetements, photos, onChange, onEdit, onZoom }: { vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onZoom: (u: string) => void }) {
+async function envoyerPhoto(foyerId: string, f: File) {
+  const blob = await compresser(f)
+  const chemin = `${foyerId}/${crypto.randomUUID()}.jpg`
+  const up = await supabase.storage.from('photos').upload(chemin, blob, { contentType: 'image/jpeg' })
+  if (up.error) throw up.error
+  return chemin
+}
+
+function Liste({ enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }: { enfant: Enfant; vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onAjout: (c: string, t?: string) => void; onZoom: (u: string) => void }) {
   const [filtre, setFiltre] = useState('')
   const [q, setQ] = useState('')
+  const [cat, setCat] = useState<string | null>(null)
+  const [envoi, setEnvoi] = useState<string | null>(null)
   const liste = useMemo(() => vetements.filter(v => (!filtre || v.taille === filtre) &&
     (!q || `${v.categorie} ${v.description ?? ''} ${v.offert_par ?? ''}`.toLowerCase().includes(q.toLowerCase()))), [vetements, filtre, q])
-  const groupes = TAILLES.map(t => ({ t, items: liste.filter(v => v.taille === t) })).filter(g => g.items.length)
+  const nb = (vs: Vetement[]) => vs.reduce((s, v) => s + v.quantite, 0)
 
   async function toggleLave(v: Vetement) { await supabase.from('vetements').update({ lave: !v.lave }).eq('id', v.id); onChange() }
-  async function qte(v: Vetement, d: number) {
-    if (v.quantite + d <= 0) { if (confirm('Supprimer cet article ?')) await supprimerVetement(v) }
-    else await supabase.from('vetements').update({ quantite: v.quantite + d }).eq('id', v.id)
-    onChange()
+  async function photoRapide(v: Vetement, f: File | undefined) {
+    if (!f) return
+    setEnvoi(v.id)
+    try {
+      const chemin = await envoyerPhoto(enfant.foyer_id, f)
+      await supabase.from('vetements').update({ photo_path: chemin }).eq('id', v.id)
+      onChange()
+    } catch (e) { alert('Photo : ' + (e as Error).message) }
+    setEnvoi(null)
   }
+
+  const filtres = (
+    <div className="filtres">
+      <input placeholder="Rechercher…" value={q} onChange={e => setQ(e.target.value)} />
+      <select value={filtre} onChange={e => setFiltre(e.target.value)}>
+        <option value="">Toutes tailles</option>
+        {TAILLES.map(t => <option key={t}>{t}</option>)}
+      </select>
+    </div>
+  )
+
+  if (cat) {
+    const items = liste.filter(v => v.categorie === cat)
+    const groupes = TAILLES.map(t => ({ t, items: items.filter(v => v.taille === t) })).filter(g => g.items.length)
+    return (
+      <section>
+        <button className="retour" onClick={() => setCat(null)}>‹ Toutes les catégories</button>
+        <h2 className="titre-cat">{cat} <small>({nb(items)})</small></h2>
+        {filtres}
+        {groupes.length === 0 && <p className="vide">Aucune pièce ici.</p>}
+        {groupes.map(g => (
+          <div key={g.t}>
+            <h3 className="groupe">{g.t} <small>({nb(g.items)})</small></h3>
+            <div className="grille">
+              {g.items.map(v => {
+                const url = v.photo_path ? photos[v.photo_path] : undefined
+                return (
+                  <div key={v.id} className="piece">
+                    {url
+                      ? <img src={url} alt="" onClick={() => onZoom(url)} />
+                      : <label className="piece-photo">{envoi === v.id ? 'Envoi…' : <>📷<span>Ajouter une photo</span></>}
+                          <input type="file" accept="image/*" hidden onChange={e => photoRapide(v, e.target.files?.[0])} /></label>}
+                    <div className="piece-txt" onClick={() => onEdit(v)}>
+                      <span>{v.description || v.categorie}</span>
+                      <small>{PROVENANCES[v.provenance] ?? v.provenance}{v.offert_par ? ` · ${v.offert_par}` : ''}</small>
+                    </div>
+                    <button className={v.lave ? 'etiquette lave' : 'etiquette'} onClick={() => toggleLave(v)}>{v.lave ? 'Lavé ✓' : 'À laver'}</button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+        <button className="secondaire plein" onClick={() => onAjout(cat, filtre || undefined)}>＋ Ajouter des {cat.toLowerCase()}</button>
+      </section>
+    )
+  }
+
+  const cats = CATEGORIES.map(c => ({ c, items: liste.filter(v => v.categorie === c) })).filter(x => x.items.length)
   return (
     <section>
-      <div className="filtres">
-        <input placeholder="Rechercher…" value={q} onChange={e => setQ(e.target.value)} />
-        <select value={filtre} onChange={e => setFiltre(e.target.value)}>
-          <option value="">Toutes tailles</option>
-          {TAILLES.map(t => <option key={t}>{t}</option>)}
-        </select>
-      </div>
-      {groupes.length === 0 && <p className="vide">Rien ici pour l'instant. Appuie sur ＋ pour ajouter un vêtement.</p>}
-      {groupes.map(g => (
-        <div key={g.t}>
-          <h3 className="groupe">{g.t} <small>({g.items.reduce((s, v) => s + v.quantite, 0)})</small></h3>
-          <ul className="liste">
-            {g.items.map(v => {
-              const url = v.photo_path ? photos[v.photo_path] : undefined
-              return (
-                <li key={v.id}>
-                  {url
-                    ? <img className="vignette" src={url} alt="" onClick={() => onZoom(url)} />
-                    : <button className="vignette vide-photo" onClick={() => onEdit(v)} title="Ajouter une photo">📷</button>}
-                  <div className="ligne-txt" onClick={() => onEdit(v)}>
-                    <span>{v.categorie}{v.description ? ` — ${v.description}` : ''}</span>
-                    <small>{PROVENANCES[v.provenance] ?? v.provenance}{v.offert_par ? ` · ${v.offert_par}` : ''}</small>
-                  </div>
-                  <div className="stepper">
-                    <button className={v.lave ? 'lave oui' : 'lave'} title="Lavé" onClick={() => toggleLave(v)}>{v.lave ? '🫧' : '🧺'}</button>
-                    <button onClick={() => qte(v, -1)}>−</button>
-                    <span className="qte">{v.quantite}</span>
-                    <button onClick={() => qte(v, 1)}>+</button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
+      {filtres}
+      {cats.length === 0 && <p className="vide">Rien ici pour l'instant. Appuie sur ＋ pour ajouter un vêtement.</p>}
+      <ul className="liste">
+        {cats.map(({ c, items }) => {
+          const vignettes = items.map(v => v.photo_path && photos[v.photo_path]).filter((u): u is string => !!u).slice(0, 3)
+          const tailles = TAILLES.map(t => ({ t, n: nb(items.filter(v => v.taille === t)) })).filter(x => x.n).map(x => `${x.n} en ${x.t}`).join(' · ')
+          const aLaver = nb(items.filter(v => !v.lave))
+          return (
+            <li key={c} className="cat" onClick={() => setCat(c)}>
+              <div className="pile">{vignettes.length ? vignettes.map((u, i) => <img key={i} src={u} alt="" />) : <span>👕</span>}</div>
+              <div className="ligne-txt">
+                <span><strong>{c}</strong> <small>({nb(items)})</small></span>
+                <small>{tailles}{aLaver ? ` · ${aLaver} à laver` : ''}</small>
+              </div>
+              <span className="chevron">›</span>
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }
@@ -390,14 +438,13 @@ function Formulaire({ enfant, init, photoUrl, onClose, onSaved }: { enfant: Enfa
     let photo_path = v.photo_path ?? null
     const ancienne = init.photo_path ?? null
     if (fichier) {
-      const blob = await compresser(fichier)
-      const chemin = `${enfant.foyer_id}/${crypto.randomUUID()}.jpg`
-      const up = await supabase.storage.from('photos').upload(chemin, blob, { contentType: 'image/jpeg' })
-      if (up.error) { setErr('Photo : ' + up.error.message); setBusy(false); return }
-      photo_path = chemin
+      try { photo_path = await envoyerPhoto(enfant.foyer_id, fichier) }
+      catch (e) { setErr('Photo : ' + (e as Error).message); setBusy(false); return }
     } else if (retirer) photo_path = null
-    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: v.categorie, taille: v.taille, description: v.description || null, quantite: v.quantite ?? 1, provenance: v.provenance, offert_par: v.provenance === 'achat' ? null : (v.offert_par || null), lave: !!v.lave, photo_path }
-    const { error } = v.id ? await supabase.from('vetements').update(row).eq('id', v.id) : await supabase.from('vetements').insert(row)
+    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: v.categorie, taille: v.taille, description: v.description || null, quantite: 1, provenance: v.provenance, offert_par: v.provenance === 'achat' ? null : (v.offert_par || null), lave: !!v.lave, photo_path }
+    const n = v.id ? 1 : Math.max(1, Math.min(50, v.quantite ?? 1))
+    const lignes = Array.from({ length: n }, (_, i) => ({ ...row, photo_path: i === 0 ? photo_path : null }))
+    const { error } = v.id ? await supabase.from('vetements').update(row).eq('id', v.id) : await supabase.from('vetements').insert(lignes)
     if (error) { setErr(error.message); setBusy(false); return }
     if (ancienne && ancienne !== photo_path) await supabase.storage.from('photos').remove([ancienne])
     onSaved()
@@ -419,7 +466,7 @@ function Formulaire({ enfant, init, photoUrl, onClose, onSaved }: { enfant: Enfa
         <select value={v.categorie} onChange={e => set('categorie', e.target.value)}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
         <div className="puces">{TAILLES.map(t => <button type="button" key={t} className={v.taille === t ? 'puce actif' : 'puce'} onClick={() => set('taille', t)}>{t}</button>)}</div>
         <input placeholder="Description (couleur, marque…)" value={v.description ?? ''} onChange={e => set('description', e.target.value)} />
-        <label>Quantité<input type="number" min={1} value={v.quantite} onChange={e => set('quantite', Math.max(1, +e.target.value))} /></label>
+        {!v.id && <label>Nombre de pièces identiques<input type="number" min={1} max={50} value={v.quantite} onChange={e => set('quantite', Math.max(1, +e.target.value))} /><small>Chacune aura sa propre fiche, pour ajouter sa photo ensuite.</small></label>}
         <div className="puces">{Object.entries(PROVENANCES).map(([k, l]) => <button type="button" key={k} className={v.provenance === k ? 'puce actif' : 'puce'} onClick={() => set('provenance', k)}>{l}</button>)}</div>
         {v.provenance !== 'achat' && <input placeholder={v.provenance === 'cadeau' ? 'Offert par…' : 'Prêté par…'} value={v.offert_par ?? ''} onChange={e => set('offert_par', e.target.value)} />}
         <label className="check"><input type="checkbox" checked={!!v.lave} onChange={e => set('lave', e.target.checked)} /> Déjà lavé</label>
