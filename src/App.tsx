@@ -6,7 +6,7 @@ export const TAILLES = ['Prématuré', 'Naissance', '1 mois', '3 mois', '6 mois'
 export const CATEGORIES = [
   'Body manches longues', 'Body manches courtes', 'Pyjama / grenouillère', 'Brassière / gilet',
   'Pantalon', 'Haut / t-shirt', 'Ensemble', 'Chaussettes', 'Chaussons', 'Bonnet',
-  'Gigoteuse', 'Combinaison / manteau', 'Bavoir', 'Autre',
+  'Gigoteuse', "Nid d'ange", 'Combinaison / manteau', 'Bavoir', 'Autre',
 ]
 const SAISONS = ['Printemps', 'Été', 'Automne', 'Hiver']
 const PROVENANCES: Record<string, string> = { achat: 'Acheté', cadeau: 'Cadeau', pret: 'Prêt / seconde main' }
@@ -242,6 +242,26 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
   const [ajout, setAjout] = useState<Partial<Vetement> | null>(null)
   const [nouvelEnfant, setNouvelEnfant] = useState(false)
   const [zoom, setZoom] = useState<string | null>(null)
+  const [perso, setPerso] = useState<string[]>([])
+  const categories = useMemo(() => {
+    const base = CATEGORIES.filter(c => c !== 'Autre')
+    return [...base, ...perso.filter(p => !base.includes(p)), 'Autre']
+  }, [perso])
+  async function chargerPerso() {
+    const { data } = await supabase.from('categories_perso').select('nom').eq('foyer_id', foyer.id).order('created_at')
+    setPerso((data ?? []).map(d => d.nom as string))
+  }
+  useEffect(() => { chargerPerso() }, [foyer.id])
+  async function nouvelleCategorie(): Promise<string | null> {
+    const nom = prompt('Nom de la nouvelle catégorie (ex : Nid d\'ange, Turbulette, Robe…)')?.trim()
+    if (!nom) return null
+    if (!categories.includes(nom)) {
+      const { error } = await supabase.from('categories_perso').insert({ foyer_id: foyer.id, nom })
+      if (error && error.code !== '23505') { alert(error.message); return null }
+      await chargerPerso()
+    }
+    return nom
+  }
 
   async function charger() {
     const [v, o] = await Promise.all([
@@ -283,11 +303,11 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
         <button className={onglet === 'dressing' ? 'actif' : ''} onClick={() => setOnglet('dressing')}>Dressing</button>
         <button className={onglet === 'reglages' ? 'actif' : ''} onClick={() => setOnglet('reglages')}>Réglages</button>
       </nav>
-      {onglet === 'prep' && <Preparation enfant={enfant} vetements={vetements} objectifs={objectifs} onChange={charger} onAjout={(c, t) => setAjout({ categorie: c, taille: t })} />}
-      {onglet === 'dressing' && <Liste enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
+      {onglet === 'prep' && <Preparation categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} vetements={vetements} objectifs={objectifs} onChange={charger} onAjout={(c, t) => setAjout({ categorie: c, taille: t })} />}
+      {onglet === 'dressing' && <Liste categories={categories} enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
       {onglet === 'reglages' && <Reglages foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
       {onglet !== 'reglages' && <button className="fab" onClick={() => setAjout({})}>＋</button>}
-      {ajout && <Formulaire enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
+      {ajout && <Formulaire categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
       {nouvelEnfant && (
         <div className="modal" onClick={() => setNouvelEnfant(false)}>
           <div className="feuille-wrap" onClick={e => e.stopPropagation()}>
@@ -300,11 +320,11 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
   )
 }
 
-function Preparation({ enfant, vetements, objectifs, onChange, onAjout }: { enfant: Enfant; vetements: Vetement[]; objectifs: Objectif[]; onChange: () => void; onAjout: (c: string, t: string) => void }) {
+function Preparation({ categories, nouvelleCategorie, enfant, vetements, objectifs, onChange, onAjout }: { categories: string[]; nouvelleCategorie: () => Promise<string | null>; enfant: Enfant; vetements: Vetement[]; objectifs: Objectif[]; onChange: () => void; onAjout: (c: string, t: string) => void }) {
   const [taille, setTaille] = useState('Naissance')
   const [nouvelle, setNouvelle] = useState('')
   const possede = (c: string, t: string) => vetements.filter(v => v.categorie === c && v.taille === t).reduce((s, v) => s + v.quantite, 0)
-  const lignes = objectifs.filter(o => o.taille === taille).sort((a, b) => CATEGORIES.indexOf(a.categorie) - CATEGORIES.indexOf(b.categorie))
+  const lignes = objectifs.filter(o => o.taille === taille).sort((a, b) => categories.indexOf(a.categorie) - categories.indexOf(b.categorie))
   const cible = lignes.reduce((s, o) => s + o.cible, 0)
   const ok = lignes.reduce((s, o) => s + Math.min(o.cible, possede(o.categorie, taille)), 0)
   const pct = cible ? Math.round((ok / cible) * 100) : 0
@@ -315,7 +335,7 @@ function Preparation({ enfant, vetements, objectifs, onChange, onAjout }: { enfa
     else await supabase.from('objectifs').upsert({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: c, taille, cible: n })
     onChange()
   }
-  const dispo = CATEGORIES.filter(c => !lignes.some(l => l.categorie === c))
+  const dispo = categories.filter(c => !lignes.some(l => l.categorie === c))
   const saisonT = saisonPour(enfant, taille)
   async function remplir() {
     const reco = recommandation(taille, saisonT)
@@ -358,11 +378,16 @@ function Preparation({ enfant, vetements, objectifs, onChange, onAjout }: { enfa
           )
         })}
       </ul>
-      {dispo.length > 0 && (
+      {(
         <div className="ajout-cat">
-          <select value={nouvelle} onChange={e => setNouvelle(e.target.value)}>
+          <select value={nouvelle} onChange={async e => {
+            if (e.target.value === '__new__') { const n = await nouvelleCategorie(); if (n) setNouvelle(n) }
+            else setNouvelle(e.target.value)
+          }}>
             <option value="">Ajouter une catégorie à prévoir…</option>
             {dispo.map(c => <option key={c}>{c}</option>)}
+            {nouvelle && !dispo.includes(nouvelle) && <option>{nouvelle}</option>}
+            <option value="__new__">＋ Créer une nouvelle catégorie…</option>
           </select>
           <button disabled={!nouvelle} onClick={() => { setCible(nouvelle, 1); setNouvelle('') }}>Ajouter</button>
         </div>
@@ -384,7 +409,7 @@ async function envoyerPhoto(foyerId: string, f: File) {
   return chemin
 }
 
-function Liste({ enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }: { enfant: Enfant; vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onAjout: (c: string, t?: string) => void; onZoom: (u: string) => void }) {
+function Liste({ categories, enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }: { categories: string[]; enfant: Enfant; vetements: Vetement[]; photos: Record<string, string>; onChange: () => void; onEdit: (v: Vetement) => void; onAjout: (c: string, t?: string) => void; onZoom: (u: string) => void }) {
   const [filtre, setFiltre] = useState('')
   const [q, setQ] = useState('')
   const [cat, setCat] = useState<string | null>(null)
@@ -454,7 +479,8 @@ function Liste({ enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }:
     )
   }
 
-  const cats = CATEGORIES.map(c => ({ c, items: liste.filter(v => v.categorie === c) })).filter(x => x.items.length)
+  const toutes = [...categories, ...vetements.map(v => v.categorie).filter(c => !categories.includes(c))]
+  const cats = [...new Set(toutes)].map(c => ({ c, items: liste.filter(v => v.categorie === c) })).filter(x => x.items.length)
   return (
     <section>
       {filtres}
@@ -480,7 +506,7 @@ function Liste({ enfant, vetements, photos, onChange, onEdit, onAjout, onZoom }:
   )
 }
 
-function Formulaire({ enfant, init, photoUrl, onClose, onSaved }: { enfant: Enfant; init: Partial<Vetement>; photoUrl?: string; onClose: () => void; onSaved: () => void }) {
+function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onClose, onSaved }: { categories: string[]; nouvelleCategorie: () => Promise<string | null>; enfant: Enfant; init: Partial<Vetement>; photoUrl?: string; onClose: () => void; onSaved: () => void }) {
   const [v, setV] = useState<Partial<Vetement>>({ categorie: CATEGORIES[0], taille: 'Naissance', quantite: 1, provenance: 'achat', lave: false, ...init })
   const [fichier, setFichier] = useState<File | null>(null)
   const [apercu, setApercu] = useState<string | undefined>(photoUrl)
@@ -526,7 +552,14 @@ function Formulaire({ enfant, init, photoUrl, onClose, onSaved }: { enfant: Enfa
             <label className="photo-btn">🖼️ Galerie<input type="file" accept="image/*" hidden onChange={e => choisirPhoto(e.target.files?.[0])} /></label>
           </div>
         </div>
-        <select value={v.categorie} onChange={e => set('categorie', e.target.value)}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
+        <select value={v.categorie} onChange={async e => {
+          if (e.target.value === '__new__') { const n = await nouvelleCategorie(); if (n) set('categorie', n) }
+          else set('categorie', e.target.value)
+        }}>
+          {categories.map(c => <option key={c}>{c}</option>)}
+          {v.categorie && !categories.includes(v.categorie) && <option>{v.categorie}</option>}
+          <option value="__new__">＋ Créer une nouvelle catégorie…</option>
+        </select>
         <div className="puces">{TAILLES.map(t => <button type="button" key={t} className={v.taille === t ? 'puce actif' : 'puce'} onClick={() => set('taille', t)}>{t}</button>)}</div>
         <input placeholder="Description (couleur, marque…)" value={v.description ?? ''} onChange={e => set('description', e.target.value)} />
         {!v.id && <label>Nombre de pièces identiques<input type="number" min={1} max={50} value={v.quantite} onChange={e => set('quantite', Math.max(1, +e.target.value))} /><small>Chacune aura sa propre fiche, pour ajouter sa photo ensuite.</small></label>}
