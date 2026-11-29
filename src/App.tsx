@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import Equipement from './Equipement'
 
-export const TAILLES = ['Prématuré', 'Naissance', '1 mois', '3 mois', '6 mois', '9 mois', '12 mois', '18 mois', '24 mois']
+export const TAILLES = ['Prématuré', 'Naissance', '1 mois', '3 mois', '6 mois', '9 mois', '12 mois', '18 mois', '24 mois', 'Taille unique']
 export const CATEGORIES = [
   'Body manches longues', 'Body manches courtes', 'Pyjama / grenouillère', 'Brassière / gilet',
   'Pantalon', 'Haut / t-shirt', 'Ensemble', 'Chaussettes', 'Chaussons', 'Bonnet',
@@ -368,8 +368,10 @@ function Preparation({ categories, nouvelleCategorie, enfant, vetements, objecti
         <div className="progres-titre"><strong>{taille}</strong><span>{ok}/{cible} · {pct}%</span></div>
         <div className="barre"><div style={{ width: pct + '%' }} /></div>
         {aLaver > 0 && <p className="info">🧺 {aLaver} pièce{aLaver > 1 ? 's' : ''} encore à laver dans cette taille</p>}
-        <button className="secondaire" onClick={remplir}>✨ Liste recommandée pour {taille}</button>
-        <small className="note">D'après les listes des maternités, adaptée à la saison où cette taille sera portée ({saisonT.toLowerCase()}).</small>
+        {taille !== 'Taille unique' && <>
+          <button className="secondaire" onClick={remplir}>✨ Liste recommandée pour {taille}</button>
+          <small className="note">D'après les listes des maternités, adaptée à la saison où cette taille sera portée ({saisonT.toLowerCase()}).</small>
+        </>}
       </div>
       {lignes.length === 0 && <p className="vide">Aucun objectif pour cette taille. Ajoute une catégorie ci-dessous.</p>}
       <ul className="liste">
