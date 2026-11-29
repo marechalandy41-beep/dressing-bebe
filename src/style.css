@@ -46,3 +46,18 @@ button.lien { background:none; color:var(--doux); font-weight:400; text-decorati
 .feuille { width:100%; max-width:640px; border-radius:20px 20px 0 0; margin:0; max-height:92vh; overflow:auto; }
 .actions { display:flex; gap:8px; justify-content:flex-end; }
 .code { font-size:2rem; letter-spacing:.3em; font-weight:700; text-align:center; background:#f7efe8; border-radius:12px; padding:12px; }
+.enfants { margin-bottom:4px; }
+.puce.plus { border-style:dashed; color:var(--doux); }
+.vignette { width:48px; height:48px; border-radius:10px; object-fit:cover; flex-shrink:0; cursor:zoom-in; }
+.vide-photo { background:#f7efe8; color:var(--doux); padding:0; font-size:1.2rem; cursor:pointer; border:1px dashed var(--bord); }
+.photo-zone { display:flex; flex-direction:column; align-items:center; gap:8px; }
+.photo-zone img { max-width:100%; max-height:240px; border-radius:12px; object-fit:contain; }
+.photo-btn { flex-direction:row; justify-content:center; width:100%; padding:22px; border:2px dashed var(--bord); border-radius:12px; color:var(--doux); cursor:pointer; font-size:1rem; }
+.lien-photo { color:var(--accent); cursor:pointer; text-decoration:underline; }
+button.petit { padding:6px 10px; font-size:.85rem; }
+button.plein { width:100%; margin-top:6px; }
+.modal.zoom { align-items:center; background:#000c; }
+.modal.zoom img { max-width:96vw; max-height:90vh; border-radius:12px; }
+.feuille-wrap { width:100%; max-width:640px; }
+.feuille-wrap .carte { border-radius:20px 20px 0 0; margin:0; }
+.invites { list-style:none; padding:0; margin:0; } .invites li { display:flex; justify-content:space-between; align-items:center; } .invites .lien { margin:0; }
