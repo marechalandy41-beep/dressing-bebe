@@ -25,44 +25,10 @@ export function saisonPour(enfant: { date_prevue: string | null; saison: string 
   }
   return enfant.saison || 'Printemps'
 }
-export function recommandation(taille: string, saison: string): Record<string, number> {
-  const froid = saison === 'Hiver' || saison === 'Automne'
-  const chaud = saison === 'Été'
-  const base: Record<string, [number, number, number, number, number, number, number, number]> = {
-    //             bodies pyj brass chaus bonnet gigot bavoir ensembles
-    'Prématuré': [4, 4, 2, 3, 1, 1, 2, 0],
-    'Naissance': [5, 5, 2, 4, 2, 1, 3, 0],
-    '1 mois':    [8, 6, 2, 5, 1, 2, 5, 1],
-    '3 mois':    [10, 7, 2, 5, 1, 2, 6, 2],
-    '6 mois':    [12, 8, 2, 6, 1, 2, 8, 3],
-    '9 mois':    [12, 8, 2, 6, 1, 2, 8, 3],
-    '12 mois':   [10, 7, 2, 6, 1, 2, 6, 4],
-    '18 mois':   [8, 6, 2, 6, 1, 2, 4, 4],
-    '24 mois':   [8, 6, 2, 6, 1, 2, 4, 4],
-  }
-  const [bodies, pyj, brass, chaus, bonnet, gig, bav, ens] = base[taille] ?? base['3 mois']
-  const mc = chaud ? Math.round(bodies * 0.6) : froid ? 0 : Math.round(bodies * 0.3)
-  const r: Record<string, number> = {
-    'Body manches longues': bodies - mc,
-    'Body manches courtes': mc,
-    'Pyjama / grenouillère': pyj,
-    'Brassière / gilet': chaud ? 1 : brass,
-    'Chaussettes': chaud ? Math.max(2, chaus - 2) : chaus,
-    'Bonnet': froid ? Math.max(bonnet, 2) : 1,
-    'Gigoteuse': gig,
-    'Bavoir': bav,
-    'Ensemble': ens,
-  }
-  if (froid && taille !== 'Prématuré') r['Combinaison / manteau'] = 1
-  if (froid && MOIS_PORT[taille] >= 1) r['Chaussons'] = 1
-  if (MOIS_PORT[taille] >= 4) { r['Pantalon'] = 3; r['Haut / t-shirt'] = chaud ? 4 : 3 }
-  return Object.fromEntries(Object.entries(r).filter(([, n]) => n > 0))
-}
 
 type Foyer = { id: string; nom: string; code_invitation: string }
 type Enfant = { id: string; foyer_id: string; prenom: string; date_prevue: string | null; saison: string | null }
 type Vetement = { id: string; enfant_id: string; categorie: string; taille: string; description: string | null; quantite: number; provenance: string; offert_par: string | null; lave: boolean; photo_path: string | null }
-type Objectif = { categorie: string; taille: string; cible: number }
 
 const memo = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
@@ -246,9 +212,8 @@ function joursAvant(d: string | null) {
 }
 
 function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer: Foyer; enfants: Enfant[]; enfant: Enfant; choisir: (id: string) => void; rechargerEnfants: () => Promise<void> }) {
-  const [onglet, setOnglet] = useState<'prep' | 'dressing' | 'equip' | 'reglages'>('prep')
+  const [onglet, setOnglet] = useState<'dressing' | 'equip' | 'reglages'>('dressing')
   const [vetements, setVetements] = useState<Vetement[]>([])
-  const [objectifs, setObjectifs] = useState<Objectif[]>([])
   const [photos, setPhotos] = useState<Record<string, string>>({})
   const [ajout, setAjout] = useState<Partial<Vetement> | null>(null)
   const [nouvelEnfant, setNouvelEnfant] = useState(false)
@@ -275,12 +240,9 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
   }
 
   async function charger() {
-    const [v, o] = await Promise.all([
-      supabase.from('vetements').select('*').eq('enfant_id', enfant.id).order('created_at', { ascending: false }),
-      supabase.from('objectifs').select('categorie,taille,cible').eq('enfant_id', enfant.id),
-    ])
+    const v = await supabase.from('vetements').select('*').eq('enfant_id', enfant.id).order('created_at', { ascending: false })
     const vs = (v.data ?? []) as Vetement[]
-    setVetements(vs); setObjectifs((o.data ?? []) as Objectif[])
+    setVetements(vs)
     const chemins = vs.map(x => x.photo_path).filter((p): p is string => !!p)
     if (chemins.length) {
       const { data } = await supabase.storage.from('photos').createSignedUrls(chemins, 3600)
@@ -310,104 +272,24 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
         <p className="sous">{total} pièce{total > 1 ? 's' : ''}{j !== null && (j > 0 ? ` · arrivée dans ${j} jour${j > 1 ? 's' : ''}` : j === 0 ? ' · c\'est le grand jour !' : '')}{enfant.saison ? ` · ${enfant.saison}` : ''}</p>
       </header>
       <nav className="onglets">
-        <button className={onglet === 'prep' ? 'actif' : ''} onClick={() => setOnglet('prep')}>Préparation</button>
         <button className={onglet === 'dressing' ? 'actif' : ''} onClick={() => setOnglet('dressing')}>Dressing</button>
         <button className={onglet === 'equip' ? 'actif' : ''} onClick={() => setOnglet('equip')}>Équipement</button>
         <button className={onglet === 'reglages' ? 'actif' : ''} onClick={() => setOnglet('reglages')}>Réglages</button>
       </nav>
-      {onglet === 'prep' && <Preparation categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} vetements={vetements} objectifs={objectifs} onChange={charger} onAjout={(c, t) => setAjout({ categorie: c, taille: t })} />}
       {onglet === 'dressing' && <Liste categories={categories} enfant={enfant} vetements={vetements} photos={photos} onChange={charger} onEdit={v => setAjout(v)} onAjout={(c, t) => setAjout({ categorie: c, taille: t ?? 'Naissance' })} onZoom={setZoom} />}
       {onglet === 'equip' && <Equipement enfant={enfant} saison={saisonPour(enfant, 'Naissance')} />}
       {onglet === 'reglages' && <Reglages foyer={foyer} enfant={enfant} nbEnfants={enfants.length} rechargerEnfants={rechargerEnfants} />}
-      {(onglet === 'prep' || onglet === 'dressing') && <button className="fab" onClick={() => setAjout({})}>＋</button>}
+      {onglet === 'dressing' && <button className="fab" onClick={() => setAjout({})}>＋</button>}
       {ajout && <Formulaire categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
       {nouvelEnfant && (
         <div className="modal" onClick={() => setNouvelEnfant(false)}>
           <div className="feuille-wrap" onClick={e => e.stopPropagation()}>
-            <EnfantForm foyerId={foyer.id} onCancel={() => setNouvelEnfant(false)} onSaved={async e => { await rechargerEnfants(); choisir(e.id); setNouvelEnfant(false); setOnglet('prep') }} />
+            <EnfantForm foyerId={foyer.id} onCancel={() => setNouvelEnfant(false)} onSaved={async e => { await rechargerEnfants(); choisir(e.id); setNouvelEnfant(false); setOnglet('dressing') }} />
           </div>
         </div>
       )}
       {zoom && <div className="modal zoom" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}
     </div>
-  )
-}
-
-function Preparation({ categories, nouvelleCategorie, enfant, vetements, objectifs, onChange, onAjout }: { categories: string[]; nouvelleCategorie: () => Promise<string | null>; enfant: Enfant; vetements: Vetement[]; objectifs: Objectif[]; onChange: () => void; onAjout: (c: string, t: string) => void }) {
-  const [taille, setTaille] = useState('Naissance')
-  const [nouvelle, setNouvelle] = useState('')
-  const possede = (c: string, t: string) => vetements.filter(v => v.categorie === c && v.taille === t).reduce((s, v) => s + v.quantite, 0)
-  const lignes = objectifs.filter(o => o.taille === taille).sort((a, b) => categories.indexOf(a.categorie) - categories.indexOf(b.categorie))
-  const cible = lignes.reduce((s, o) => s + o.cible, 0)
-  const ok = lignes.reduce((s, o) => s + Math.min(o.cible, possede(o.categorie, taille)), 0)
-  const pct = cible ? Math.round((ok / cible) * 100) : 0
-  const aLaver = vetements.filter(v => v.taille === taille && !v.lave).reduce((s, v) => s + v.quantite, 0)
-
-  async function setCible(c: string, n: number) {
-    if (n <= 0) await supabase.from('objectifs').delete().match({ enfant_id: enfant.id, categorie: c, taille })
-    else await supabase.from('objectifs').upsert({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: c, taille, cible: n })
-    onChange()
-  }
-  const dispo = categories.filter(c => !lignes.some(l => l.categorie === c))
-  const saisonT = saisonPour(enfant, taille)
-  async function remplir() {
-    const reco = recommandation(taille, saisonT)
-    const resume = Object.entries(reco).map(([c, n]) => `${n} × ${c}`).join('\n')
-    if (!confirm(`Liste recommandée pour ${taille} (porté en ${saisonT.toLowerCase()}) :\n\n${resume}\n\nRemplacer la liste de cette taille ?`)) return
-    await supabase.from('objectifs').delete().match({ enfant_id: enfant.id, taille })
-    await supabase.from('objectifs').insert(Object.entries(reco).map(([categorie, cible]) => ({ foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie, taille, cible })))
-    onChange()
-  }
-
-  return (
-    <section>
-      <div className="puces">
-        {TAILLES.map(t => <button key={t} className={t === taille ? 'puce actif' : 'puce'} onClick={() => setTaille(t)}>{t}</button>)}
-      </div>
-      <div className="carte">
-        <div className="progres-titre"><strong>{taille}</strong><span>{ok}/{cible} · {pct}%</span></div>
-        <div className="barre"><div style={{ width: pct + '%' }} /></div>
-        {aLaver > 0 && <p className="info">🧺 {aLaver} pièce{aLaver > 1 ? 's' : ''} encore à laver dans cette taille</p>}
-        {taille !== 'Taille unique' && <>
-          <button className="secondaire" onClick={remplir}>✨ Liste recommandée pour {taille}</button>
-          <small className="note">D'après les listes des maternités, adaptée à la saison où cette taille sera portée ({saisonT.toLowerCase()}).</small>
-        </>}
-      </div>
-      {lignes.length === 0 && <p className="vide">Aucun objectif pour cette taille. Ajoute une catégorie ci-dessous.</p>}
-      <ul className="liste">
-        {lignes.map(o => {
-          const p = possede(o.categorie, taille)
-          const fini = p >= o.cible
-          return (
-            <li key={o.categorie} className={fini ? 'fini' : ''}>
-              <div className="ligne-txt">
-                <span>{fini ? '✅' : '⬜️'} {o.categorie}</span>
-                <small>{p} / {o.cible}{!fini && ` · manque ${o.cible - p}`}</small>
-              </div>
-              <div className="stepper">
-                <button onClick={() => setCible(o.categorie, o.cible - 1)}>−</button>
-                <button onClick={() => setCible(o.categorie, o.cible + 1)}>+</button>
-                <button className="ajout" onClick={() => onAjout(o.categorie, taille)}>J'en ai</button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-      {(
-        <div className="ajout-cat">
-          <select value={nouvelle} onChange={async e => {
-            if (e.target.value === '__new__') { const n = await nouvelleCategorie(); if (n) setNouvelle(n) }
-            else setNouvelle(e.target.value)
-          }}>
-            <option value="">Ajouter une catégorie à prévoir…</option>
-            {dispo.map(c => <option key={c}>{c}</option>)}
-            {nouvelle && !dispo.includes(nouvelle) && <option>{nouvelle}</option>}
-            <option value="__new__">＋ Créer une nouvelle catégorie…</option>
-          </select>
-          <button disabled={!nouvelle} onClick={() => { setCible(nouvelle, 1); setNouvelle('') }}>Ajouter</button>
-        </div>
-      )}
-    </section>
   )
 }
 
