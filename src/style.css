@@ -102,3 +102,6 @@ button:disabled.etiquette { opacity:1; cursor:default; }
 .bouton-site { background:#f1e6dd; color:var(--texte); text-decoration:none; padding:6px 10px; border-radius:10px; font-size:.82rem; font-weight:600; white-space:nowrap; }
 .lien-ligne { display:flex; gap:6px; } .lien-ligne input { flex:1; }
 .lien-test { color:var(--accent); font-size:.85rem; }
+/* Dans les fiches qui défilent, aucun élément ne doit être écrasé */
+.carte > *, .feuille > * { flex-shrink: 0; }
+.puces { min-height: 44px; align-items: center; }
