@@ -554,6 +554,30 @@ function Reglages({ rechargerTout, foyer, enfant, rechargerEnfants }: { recharge
   const [acces, setAcces] = useState<string[]>(foyer.acces_famille)
   const [autreCode, setAutreCode] = useState('')
   const [msgCode, setMsgCode] = useState('')
+  const [msgPartage, setMsgPartage] = useState('')
+  const [texteManuel, setTexteManuel] = useState('')
+  async function partagerInvitation(code: string) {
+    setMsgPartage(''); setTexteManuel('')
+    if (!code) return
+    const texte = `Rejoins-nous sur Dressing de bébé 👶 : ${location.origin}\nCrée ton compte, puis dans « J'ai un code », entre : ${code}`
+    // 1) menu de partage du téléphone (WhatsApp, SMS…)
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Dressing de bébé', text: texte }); return }
+      catch (e) { if ((e as Error).name === 'AbortError') return }
+    }
+    // 2) presse-papiers
+    try { await navigator.clipboard.writeText(texte); setMsgPartage('Invitation copiée ✔ Colle-la dans un message.'); return } catch { /* suite */ }
+    // 3) ancienne méthode de copie
+    const t = document.createElement('textarea'); t.value = texte; t.style.position = 'fixed'; t.style.opacity = '0'
+    document.body.appendChild(t); t.select()
+    let ok = false
+    try { ok = document.execCommand('copy') } catch { ok = false }
+    t.remove()
+    if (ok) { setMsgPartage('Invitation copiée ✔ Colle-la dans un message.'); return }
+    // 4) dernier recours : texte à sélectionner à la main
+    setMsgPartage('Copie impossible ici : sélectionne le texte ci-dessous et copie-le.')
+    setTexteManuel(texte)
+  }
   async function chargerInvites() {
     if (!parent) return
     const [{ data }, c] = await Promise.all([
@@ -637,7 +661,9 @@ function Reglages({ rechargerTout, foyer, enfant, rechargerEnfants }: { recharge
         {SECTIONS_PARTAGE.map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={acces.includes(k)} onChange={() => basculer(k)} /> {l}</label>)}
         <div className="code">{codes?.code_famille ?? '······'}</div>
         <p className="note">Ils créent leur compte sur l'appli, puis saisissent ce code. Ils ne peuvent rien modifier, sauf réserver un cadeau dans la liste de naissance. Tes choix s'appliquent tout de suite, même aux personnes déjà inscrites.</p>
-        <button className="secondaire" onClick={() => navigator.clipboard?.writeText(`Rejoins-nous sur Dressing de bébé : ${location.origin} — crée ton compte puis entre le code ${codes?.code_famille ?? ''}`)}>Copier une invitation à envoyer</button>
+        <button className="secondaire" onClick={() => partagerInvitation(codes?.code_famille ?? '')}>📤 Partager l'invitation</button>
+        {msgPartage && <p className="info">{msgPartage}</p>}
+        {texteManuel && <textarea className="texte-copie" readOnly value={texteManuel} onFocus={e => e.currentTarget.select()} />}
         <button className="lien petit-lien" onClick={() => regenerer('famille')}>Changer ce code</button>
       </div>
       {rejoindreForm}

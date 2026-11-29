@@ -98,3 +98,4 @@ button.statut { background:none; padding:4px; font-size:1.3rem; min-width:36px; 
 .puces.foyers .puce { font-size:.85rem; }
 button:disabled.etiquette { opacity:1; cursor:default; }
 .centre-txt { text-align:center; }
+.texte-copie { width:100%; min-height:80px; font:inherit; font-size:.85rem; padding:10px; border:1px solid var(--bord); border-radius:10px; }
