@@ -522,7 +522,7 @@ function Liste({ categories, enfant, vetements, photos, onChange, onEdit, onAjou
 }
 
 function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onClose, onSaved }: { categories: string[]; nouvelleCategorie: () => Promise<string | null>; enfant: Enfant; init: Partial<Vetement>; photoUrl?: string; onClose: () => void; onSaved: () => void }) {
-  const [v, setV] = useState<Partial<Vetement>>({ categorie: CATEGORIES[0], taille: 'Naissance', quantite: separer && !v.id ? 1 : nbPieces, provenance: 'achat', lave: false, ...init })
+  const [v, setV] = useState<Partial<Vetement>>({ categorie: CATEGORIES[0], taille: 'Naissance', quantite: 1, provenance: 'achat', lave: false, ...init })
   const [fichier, setFichier] = useState<File | null>(null)
   const [apercu, setApercu] = useState<string | undefined>(photoUrl)
   const [retirer, setRetirer] = useState(false)
@@ -546,7 +546,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
       try { photo_path = await envoyerPhoto(enfant.foyer_id, fichier) }
       catch (e) { setErr('Photo : ' + (e as Error).message); setBusy(false); return }
     } else if (retirer) photo_path = null
-    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: v.categorie, taille: v.taille, description: v.description || null, quantite: 1, provenance: v.provenance, offert_par: v.provenance === 'achat' ? null : (v.offert_par || null), lave: !!v.lave, photo_path }
+    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: v.categorie, taille: v.taille, description: v.description || null, quantite: separer && !v.id ? 1 : nbPieces, provenance: v.provenance, offert_par: v.provenance === 'achat' ? null : (v.offert_par || null), lave: !!v.lave, photo_path }
     const n = v.id || !separer ? 1 : Math.min(50, nbPieces)
     const lignes = Array.from({ length: n }, (_, i) => ({ ...row, photo_path: i === 0 ? photo_path : null }))
     const { error } = v.id ? await supabase.from('vetements').update(row).eq('id', v.id) : await supabase.from('vetements').insert(lignes)
