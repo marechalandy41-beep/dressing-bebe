@@ -76,6 +76,23 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
   const [items, setItems] = useState<Equip[] | null>(null)
   const [filtre, setFiltre] = useState<Statut | ''>('')
   const [edit, setEdit] = useState<Partial<Equip> | null>(null)
+  const [perso, setPerso] = useState<string[]>([])
+  async function chargerPerso() {
+    const { data } = await supabase.from('categories_perso').select('nom').eq('foyer_id', enfant.foyer_id).eq('type', 'equipement').order('created_at')
+    setPerso((data ?? []).map(d => d.nom as string))
+  }
+  useEffect(() => { chargerPerso() }, [enfant.foyer_id])
+  const toutesSections = [...SECTIONS.filter(s => s !== 'Autre'), ...perso.filter(p => !SECTIONS.includes(p)), 'Autre']
+  async function nouvelleSection(): Promise<string | null> {
+    const nom = prompt('Nom de la nouvelle catégorie (ex : Chambre, Sécurité, Voyage…)')?.trim()
+    if (!nom) return null
+    if (!toutesSections.includes(nom)) {
+      const { error } = await supabase.from('categories_perso').insert({ foyer_id: enfant.foyer_id, nom, type: 'equipement' })
+      if (error && error.code !== '23505') { alert(error.message); return null }
+      await chargerPerso()
+    }
+    return nom
+  }
 
   async function charger() {
     const { data } = await supabase.from('equipements').select('*').eq('enfant_id', enfant.id).order('ordre').order('created_at')
@@ -110,7 +127,7 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
         <button onClick={remplir}>✨ Créer la liste recommandée</button>
         <button className="secondaire" onClick={() => setEdit({ section: SECTIONS[0] })}>Commencer avec une liste vide</button>
       </div>
-      {edit && <Fiche enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+      {edit && <Fiche sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
 
@@ -120,7 +137,7 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
   const essentielsManquants = items.filter(i => i.essentiel && i.statut === 'a_trouver').length
   const budget = items.filter(i => i.statut === 'a_trouver' && i.prix).reduce((s, i) => s + Number(i.prix) * Math.max(1, i.quantite), 0)
   const visibles = items.filter(i => !filtre || i.statut === filtre)
-  const sections = [...SECTIONS, ...items.map(i => i.section).filter(s => !SECTIONS.includes(s))]
+  const sections = [...toutesSections, ...items.map(i => i.section).filter(s => !toutesSections.includes(s))]
   const groupes = [...new Set(sections)].map(s => ({ s, l: visibles.filter(i => i.section === s) })).filter(g => g.l.length)
 
   return (
@@ -158,12 +175,12 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
         <button className="secondaire" onClick={() => setEdit({ section: SECTIONS[0] })}>＋ Ajouter un article</button>
         <button className="secondaire" onClick={remplir}>✨ Compléter avec la liste recommandée</button>
       </div>
-      {edit && <Fiche enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
+      {edit && <Fiche sections={toutesSections} nouvelleSection={nouvelleSection} enfant={enfant} init={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); charger() }} />}
     </section>
   )
 }
 
-function Fiche({ enfant, init, onClose, onSaved }: { enfant: Enfant; init: Partial<Equip>; onClose: () => void; onSaved: () => void }) {
+function Fiche({ sections, nouvelleSection, enfant, init, onClose, onSaved }: { sections: string[]; nouvelleSection: () => Promise<string | null>; enfant: Enfant; init: Partial<Equip>; onClose: () => void; onSaved: () => void }) {
   const [e, setE] = useState<Partial<Equip>>({ quantite: 1, statut: 'a_trouver', essentiel: false, ...init })
   const [err, setErr] = useState('')
   const set = (k: keyof Equip, v: unknown) => setE(p => ({ ...p, [k]: v }))
@@ -185,7 +202,14 @@ function Fiche({ enfant, init, onClose, onSaved }: { enfant: Enfant; init: Parti
       <form className="carte feuille" onClick={ev => ev.stopPropagation()} onSubmit={save}>
         <h2>{e.id ? 'Modifier' : 'Ajouter un article'}</h2>
         <input placeholder="Nom (ex : Poussette, Lit cododo…)" value={e.nom ?? ''} onChange={ev => set('nom', ev.target.value)} />
-        <select value={e.section} onChange={ev => set('section', ev.target.value)}>{SECTIONS.map(s => <option key={s}>{s}</option>)}</select>
+        <select value={e.section} onChange={async ev => {
+          if (ev.target.value === '__new__') { const n = await nouvelleSection(); if (n) set('section', n) }
+          else set('section', ev.target.value)
+        }}>
+          {sections.map(s => <option key={s}>{s}</option>)}
+          {e.section && !sections.includes(e.section) && <option>{e.section}</option>}
+          <option value="__new__">＋ Ajouter une catégorie…</option>
+        </select>
         <div className="puces">{(Object.keys(STATUTS) as Statut[]).map(s => <button type="button" key={s} className={e.statut === s ? 'puce actif' : 'puce'} onClick={() => set('statut', s)}>{STATUTS[s].icone} {STATUTS[s].label}</button>)}</div>
         {e.statut !== 'a_trouver' && <input placeholder={e.statut === 'reserve' ? 'Réservé par… (ex : Mamie)' : 'Offert / prêté par… (facultatif)'} value={e.offert_par ?? ''} onChange={ev => set('offert_par', ev.target.value)} />}
         <div className="deux">

@@ -225,7 +225,7 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
     return [...base, ...perso.filter(p => !base.includes(p)), 'Autre']
   }, [perso])
   async function chargerPerso() {
-    const { data } = await supabase.from('categories_perso').select('nom').eq('foyer_id', foyer.id).order('created_at')
+    const { data } = await supabase.from('categories_perso').select('nom').eq('foyer_id', foyer.id).eq('type', 'vetement').order('created_at')
     setPerso((data ?? []).map(d => d.nom as string))
   }
   useEffect(() => { chargerPerso() }, [foyer.id])
@@ -233,7 +233,7 @@ function Dressing({ foyer, enfants, enfant, choisir, rechargerEnfants }: { foyer
     const nom = prompt('Nom de la nouvelle catégorie (ex : Nid d\'ange, Turbulette, Robe…)')?.trim()
     if (!nom) return null
     if (!categories.includes(nom)) {
-      const { error } = await supabase.from('categories_perso').insert({ foyer_id: foyer.id, nom })
+      const { error } = await supabase.from('categories_perso').insert({ foyer_id: foyer.id, nom, type: 'vetement' })
       if (error && error.code !== '23505') { alert(error.message); return null }
       await chargerPerso()
     }
