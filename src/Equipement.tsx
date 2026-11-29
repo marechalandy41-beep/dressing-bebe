@@ -118,7 +118,7 @@ export default function Equipement({ enfant, saison }: { enfant: Enfant; saison:
   const ok = compte('obtenu') + compte('reserve')
   const pct = Math.round((ok / items.length) * 100)
   const essentielsManquants = items.filter(i => i.essentiel && i.statut === 'a_trouver').length
-  const budget = items.filter(i => i.statut === 'a_trouver' && i.prix).reduce((s, i) => s + Number(i.prix) * i.quantite, 0)
+  const budget = items.filter(i => i.statut === 'a_trouver' && i.prix).reduce((s, i) => s + Number(i.prix) * Math.max(1, i.quantite), 0)
   const visibles = items.filter(i => !filtre || i.statut === filtre)
   const sections = [...SECTIONS, ...items.map(i => i.section).filter(s => !SECTIONS.includes(s))]
   const groupes = [...new Set(sections)].map(s => ({ s, l: visibles.filter(i => i.section === s) })).filter(g => g.l.length)
@@ -171,7 +171,7 @@ function Fiche({ enfant, init, onClose, onSaved }: { enfant: Enfant; init: Parti
     ev.preventDefault()
     let lien = (e.lien ?? '').trim()
     if (lien && !/^https?:\/\//i.test(lien)) lien = 'https://' + lien
-    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, section: e.section || 'Autre', nom: (e.nom ?? '').trim(), quantite: e.quantite || 1, statut: e.statut, offert_par: e.statut === 'a_trouver' ? null : (e.offert_par?.trim() || null), prix: e.prix ? Number(e.prix) : null, lien: lien || null, note: e.note?.trim() || null, essentiel: !!e.essentiel }
+    const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, section: e.section || 'Autre', nom: (e.nom ?? '').trim(), quantite: Number(e.quantite) || 0, statut: e.statut, offert_par: e.statut === 'a_trouver' ? null : (e.offert_par?.trim() || null), prix: e.prix ? Number(e.prix) : null, lien: lien || null, note: e.note?.trim() || null, essentiel: !!e.essentiel }
     if (!row.nom) { setErr('Donne un nom à l\'article.'); return }
     const { error } = e.id ? await supabase.from('equipements').update(row).eq('id', e.id) : await supabase.from('equipements').insert({ ...row, ordre: 999 })
     error ? setErr(error.message) : onSaved()
@@ -189,7 +189,7 @@ function Fiche({ enfant, init, onClose, onSaved }: { enfant: Enfant; init: Parti
         <div className="puces">{(Object.keys(STATUTS) as Statut[]).map(s => <button type="button" key={s} className={e.statut === s ? 'puce actif' : 'puce'} onClick={() => set('statut', s)}>{STATUTS[s].icone} {STATUTS[s].label}</button>)}</div>
         {e.statut !== 'a_trouver' && <input placeholder={e.statut === 'reserve' ? 'Réservé par… (ex : Mamie)' : 'Offert / prêté par… (facultatif)'} value={e.offert_par ?? ''} onChange={ev => set('offert_par', ev.target.value)} />}
         <div className="deux">
-          <label>Quantité<input type="number" min={1} value={e.quantite} onChange={ev => set('quantite', Math.max(1, +ev.target.value))} /></label>
+          <label>Quantité<input type="number" min={0} inputMode="numeric" value={(e.quantite as number | '' | undefined) ?? ''} onChange={ev => set('quantite', ev.target.value === '' ? '' : Math.max(0, Math.floor(+ev.target.value)))} /></label>
           <label>Prix estimé (€)<input type="number" min={0} step="0.01" inputMode="decimal" value={e.prix ?? ''} onChange={ev => set('prix', ev.target.value === '' ? null : ev.target.value)} /></label>
         </div>
         <input type="url" inputMode="url" placeholder="Lien vers le produit (facultatif)" value={e.lien ?? ''} onChange={ev => set('lien', ev.target.value)} />

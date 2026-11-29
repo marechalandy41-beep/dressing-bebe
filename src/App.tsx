@@ -533,7 +533,10 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
     setFichier(f); setRetirer(false); setApercu(URL.createObjectURL(f))
   }
   async function save(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setErr('')
+    e.preventDefault(); setErr('')
+    const nbPieces = Number(v.quantite) || 0
+    if (!v.id && nbPieces < 1) { setErr('Indique au moins 1 pièce à ajouter.'); return }
+    setBusy(true)
     let photo_path = v.photo_path ?? null
     const ancienne = init.photo_path ?? null
     if (fichier) {
@@ -541,7 +544,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
       catch (e) { setErr('Photo : ' + (e as Error).message); setBusy(false); return }
     } else if (retirer) photo_path = null
     const row = { foyer_id: enfant.foyer_id, enfant_id: enfant.id, categorie: v.categorie, taille: v.taille, description: v.description || null, quantite: 1, provenance: v.provenance, offert_par: v.provenance === 'achat' ? null : (v.offert_par || null), lave: !!v.lave, photo_path }
-    const n = v.id ? 1 : Math.max(1, Math.min(50, v.quantite ?? 1))
+    const n = v.id ? 1 : Math.min(50, nbPieces)
     const lignes = Array.from({ length: n }, (_, i) => ({ ...row, photo_path: i === 0 ? photo_path : null }))
     const { error } = v.id ? await supabase.from('vetements').update(row).eq('id', v.id) : await supabase.from('vetements').insert(lignes)
     if (error) { setErr(error.message); setBusy(false); return }
@@ -575,7 +578,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
         </select>
         <div className="puces">{TAILLES.map(t => <button type="button" key={t} className={v.taille === t ? 'puce actif' : 'puce'} onClick={() => set('taille', t)}>{t}</button>)}</div>
         <input placeholder="Description (couleur, marque…)" value={v.description ?? ''} onChange={e => set('description', e.target.value)} />
-        {!v.id && <label>Nombre de pièces identiques<input type="number" min={1} max={50} value={v.quantite} onChange={e => set('quantite', Math.max(1, +e.target.value))} /><small>Chacune aura sa propre fiche, pour ajouter sa photo ensuite.</small></label>}
+        {!v.id && <label>Nombre de pièces identiques<input type="number" min={0} max={50} inputMode="numeric" value={(v.quantite as number | '' | undefined) ?? ''} onChange={e => set('quantite', e.target.value === '' ? '' : Math.min(50, Math.max(0, Math.floor(+e.target.value))))} /><small>Chacune aura sa propre fiche, pour ajouter sa photo ensuite.</small></label>}
         <div className="puces">{Object.entries(PROVENANCES).map(([k, l]) => <button type="button" key={k} className={v.provenance === k ? 'puce actif' : 'puce'} onClick={() => set('provenance', k)}>{l}</button>)}</div>
         {v.provenance !== 'achat' && <input placeholder={v.provenance === 'cadeau' ? 'Offert par…' : 'Prêté par…'} value={v.offert_par ?? ''} onChange={e => set('offert_par', e.target.value)} />}
         <label className="check"><input type="checkbox" checked={!!v.lave} onChange={e => set('lave', e.target.checked)} /> Déjà lavé</label>
