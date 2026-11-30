@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { URL_SUPABASE, CLE_SUPABASE } from './supabase'
+import Feuille from './Feuille'
 
 type Item = { id: string; section: string; nom: string; quantite: number; statut: 'a_trouver' | 'reserve' | 'obtenu'; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; photo: string | null }
 type Donnees = { enfant: { prenom: string; date_prevue: string | null }; items: Item[] }
@@ -118,8 +119,7 @@ function Reserver({ jeton, item, onClose, onOk, onPris }: { jeton: string; item:
     else setErr(j.erreur || 'Erreur, réessaie.')
   }
   return (
-    <div className="modal" onClick={onClose}>
-      <form className="carte feuille" onClick={e => e.stopPropagation()} onSubmit={go}>
+    <Feuille onClose={onClose} onSubmit={go}>
         <h2>Offrir « {item.nom} »</h2>
         {item.photo && <img className="apercu-cadeau" src={item.photo} alt="" />}
         <input placeholder="Ton prénom (ex : Mamie, Julie & Tom…)" value={nom} onChange={e => setNom(e.target.value)} maxLength={60} required autoFocus />
@@ -130,7 +130,6 @@ function Reserver({ jeton, item, onClose, onOk, onPris }: { jeton: string; item:
           <button type="button" className="secondaire" onClick={onClose}>Annuler</button>
           <button disabled={busy}>{busy ? 'Réservation…' : 'Je réserve 🎁'}</button>
         </div>
-      </form>
-    </div>
+    </Feuille>
   )
 }

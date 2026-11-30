@@ -115,3 +115,9 @@ button:disabled.etiquette { opacity:1; cursor:default; }
 .piece .etiquette { display:block; text-align:center; border-radius:10px; }
 .merci { background:#f3f8f4; border-color:#cfe3d5; }
 .apercu-cadeau { max-height:180px; object-fit:contain; border-radius:12px; }
+/* Fenêtres du bas : barre de prise + croix */
+.feuille { position:relative; overscroll-behavior:contain; touch-action:pan-y; padding-top:0; }
+.feuille-haut { position:sticky; top:0; z-index:3; margin:0 -16px; padding:8px 0 4px; display:flex; justify-content:center; background:linear-gradient(#fff 75%, rgba(255,255,255,0)); min-height:44px; }
+.poignee { width:42px; height:5px; border-radius:3px; background:#e0d3c8; margin-top:2px; }
+.fermer { position:absolute; right:10px; top:6px; width:36px; height:36px; border-radius:50%; background:#f1e6dd; color:var(--texte); padding:0; font-size:1.05rem; line-height:36px; }
+.feuille-simple > .carte { border:0; padding:0; margin:0; }

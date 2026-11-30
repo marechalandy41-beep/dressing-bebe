@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import Equipement from './Equipement'
 import ListePublique from './ListePublique'
+import Feuille from './Feuille'
 import { envoyerPhoto } from './photos'
 import { abonner, estInstallee, estIOS, lancerInstallation, peutInviter } from './installer'
 
@@ -295,11 +296,9 @@ function Dressing({ foyer, foyers, changerFoyer, rechargerTout, enfants, enfant,
       {onglet === 'dressing' && parent && <button className="fab" onClick={() => setAjout({})}>＋</button>}
       {ajout && <Formulaire categories={categories} nouvelleCategorie={nouvelleCategorie} enfant={enfant} init={ajout} photoUrl={ajout.photo_path ? photos[ajout.photo_path] : undefined} onClose={() => setAjout(null)} onSaved={() => { setAjout(null); charger() }} />}
       {nouvelEnfant && (
-        <div className="modal" onClick={() => setNouvelEnfant(false)}>
-          <div className="feuille-wrap" onClick={e => e.stopPropagation()}>
-            <EnfantForm foyerId={foyer.id} onCancel={() => setNouvelEnfant(false)} onSaved={async e => { await rechargerEnfants(); choisir(e.id); setNouvelEnfant(false); setOnglet('dressing') }} />
-          </div>
-        </div>
+        <Feuille simple onClose={() => setNouvelEnfant(false)}>
+          <EnfantForm foyerId={foyer.id} onCancel={() => setNouvelEnfant(false)} onSaved={async e => { await rechargerEnfants(); choisir(e.id); setNouvelEnfant(false); setOnglet('dressing') }} />
+        </Feuille>
       )}
       {zoom && <div className="modal zoom" onClick={() => setZoom(null)}><img src={zoom} alt="" /></div>}
     </div>
@@ -448,8 +447,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
     await supprimerVetement(v as Vetement); onSaved()
   }
   return (
-    <div className="modal" onClick={onClose}>
-      <form className="carte feuille" onClick={e => e.stopPropagation()} onSubmit={save}>
+    <Feuille onClose={onClose} onSubmit={save}>
         <h2>{v.id ? 'Modifier' : 'Ajouter un vêtement'}</h2>
         <div className="photo-zone">
           {apercu && !retirer
@@ -481,8 +479,7 @@ function Formulaire({ categories, nouvelleCategorie, enfant, init, photoUrl, onC
           <button type="button" className="secondaire" onClick={onClose}>Annuler</button>
           <button disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</button>
         </div>
-      </form>
-    </div>
+    </Feuille>
   )
 }
 

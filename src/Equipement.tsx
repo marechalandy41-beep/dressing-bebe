@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import Feuille from './Feuille'
 import { envoyerPhoto, urlsSignees } from './photos'
 
 type Enfant = { id: string; foyer_id: string; prenom: string; jeton_liste?: string | null }
@@ -260,8 +261,7 @@ function Fiche({ mode, sections, nouvelleSection, enfant, init, photoUrl, onClos
     await supabase.from('equipements').delete().eq('id', e.id); onSaved()
   }
   return (
-    <div className="modal" onClick={onClose}>
-      <form className="carte feuille" onClick={ev => ev.stopPropagation()} onSubmit={save}>
+    <Feuille onClose={onClose} onSubmit={save}>
         <h2>{e.id ? 'Modifier' : mode === 'naissance' ? 'Ajouter un produit' : 'Ajouter un article'}</h2>
         <input placeholder={cfg.exemple} value={e.nom ?? ''} onChange={ev => set('nom', ev.target.value)} />
         <label className="champ-titre">Catégorie</label>
@@ -301,8 +301,7 @@ function Fiche({ mode, sections, nouvelleSection, enfant, init, photoUrl, onClos
           <button type="button" className="secondaire" onClick={onClose}>Annuler</button>
           <button disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</button>
         </div>
-      </form>
-    </div>
+    </Feuille>
   )
 }
 
