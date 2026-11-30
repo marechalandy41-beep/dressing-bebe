@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import Equipement from './Equipement'
+import ListePublique from './ListePublique'
 import { envoyerPhoto } from './photos'
 import { abonner, estInstallee, estIOS, lancerInstallation, peutInviter } from './installer'
 
@@ -38,6 +39,12 @@ const memo = {
 }
 
 export default function App() {
+  const publique = window.location.pathname.match(/^\/liste\/([A-Za-z0-9]{16,40})\/?$/)
+  if (publique) return <ListePublique jeton={publique[1]} />
+  return <AppConnectee />
+}
+
+function AppConnectee() {
   const [session, setSession] = useState<Session | null>(null)
   const [pret, setPret] = useState(false)
   useEffect(() => {

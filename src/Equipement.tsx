@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { envoyerPhoto, urlsSignees } from './photos'
 
-type Enfant = { id: string; foyer_id: string; prenom: string }
+type Enfant = { id: string; foyer_id: string; prenom: string; jeton_liste?: string | null }
 type Statut = 'a_trouver' | 'reserve' | 'obtenu'
-type Equip = { id: string; section: string; nom: string; quantite: number; statut: Statut; offert_par: string | null; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; ordre: number; photo_path: string | null }
+type Equip = { id: string; section: string; nom: string; quantite: number; statut: Statut; offert_par: string | null; prix: number | null; lien: string | null; note: string | null; essentiel: boolean; ordre: number; photo_path: string | null; message: string | null }
 
 export type Mode = 'equipement' | 'naissance'
 type Config = { titre: string; sections: string[]; statuts: Record<Statut, { label: string; icone: string }>; exemple: string; exempleCat: string }
@@ -181,6 +181,7 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
 
   return (
     <section>
+      {mode === 'naissance' && !lecture && <PartageLien enfant={enfant} />}
       <div className="carte">
         <div className="progres-titre"><strong>{cfg.titre}</strong><span>{ok}/{items.length} · {pct}%</span></div>
         <div className="barre"><div style={{ width: pct + '%' }} /></div>
@@ -204,6 +205,7 @@ export default function Equipement({ enfant, saison, mode = 'equipement', lectur
                 <div className="ligne-txt" onClick={() => lecture ? changerStatut(e) : setEdit(e)}>
                   <span>{e.essentiel && <span title="Indispensable">⭐ </span>}{e.nom}{e.quantite > 1 ? ` × ${e.quantite}` : ''}</span>
                   <small>{STATUTS[e.statut].label}{e.offert_par ? ` · ${e.offert_par}` : ''}{e.prix ? ` · ${Number(e.prix).toLocaleString('fr-FR')} €` : ''}{e.note ? ` · ${e.note}` : ''}</small>
+                  {e.message && !lecture && <small className="mot">💌 « {e.message} »</small>}
                 </div>
                 {e.lien && <a className="bouton-site" href={e.lien} target="_blank" rel="noreferrer">🔗 Site</a>}
               </li>
@@ -300,6 +302,52 @@ function Fiche({ mode, sections, nouvelleSection, enfant, init, photoUrl, onClos
           <button disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</button>
         </div>
       </form>
+    </div>
+  )
+}
+
+function PartageLien({ enfant }: { enfant: Enfant }) {
+  const [jeton, setJeton] = useState<string | null | undefined>(enfant.jeton_liste)
+  const [msg, setMsg] = useState('')
+  const [ouvert, setOuvert] = useState(false)
+  useEffect(() => {
+    supabase.from('enfants').select('jeton_liste').eq('id', enfant.id).single().then(({ data }) => setJeton((data?.jeton_liste as string | null) ?? null))
+  }, [enfant.id])
+  const lien = jeton ? `${location.origin}/liste/${jeton}` : ''
+  async function activer(actif: boolean) {
+    if (!actif && !confirm('Désactiver le lien ? Les personnes qui l\'ont ne pourront plus voir la liste (les réservations sont gardées).')) return
+    const { data, error } = await supabase.rpc('lien_liste', { p_enfant: enfant.id, p_actif: actif })
+    if (error) { alert(error.message); return }
+    setJeton(data as string | null); setOuvert(actif)
+  }
+  async function partager() {
+    setMsg('')
+    const texte = `Voici la liste de naissance de ${enfant.prenom} 👶🎁 Si tu veux lui faire un cadeau, réserve-le ici pour éviter les doublons :`
+    if (navigator.share) {
+      try { await navigator.share({ title: `Liste de naissance de ${enfant.prenom}`, text: texte, url: lien }); return }
+      catch (e) { if ((e as Error).name === 'AbortError') return }
+    }
+    try { await navigator.clipboard.writeText(`${texte} ${lien}`); setMsg('Lien copié ✔ Colle-le dans un message.') }
+    catch { setMsg('Sélectionne le lien ci-dessous et copie-le.') }
+  }
+  if (jeton === undefined) return null
+  if (!jeton) return (
+    <div className="carte">
+      <h2>🔗 Partager la liste par lien</h2>
+      <p>Crée un lien à envoyer à vos proches : ils voient la liste sans créer de compte et réservent un cadeau avec leur prénom.</p>
+      <button onClick={() => activer(true)}>Créer le lien de partage</button>
+    </div>
+  )
+  return (
+    <div className="carte">
+      <div className="progres-titre"><strong>🔗 Lien de partage actif</strong><button className="lien petit-lien" onClick={() => setOuvert(!ouvert)}>{ouvert ? 'Masquer' : 'Options'}</button></div>
+      <button onClick={partager}>📤 Partager la liste</button>
+      {msg && <p className="info">{msg}</p>}
+      {(ouvert || msg.startsWith('Sélectionne')) && <>
+        <input readOnly value={lien} onFocus={e => e.currentTarget.select()} />
+        <a className="lien-test" href={lien} target="_blank" rel="noreferrer">Voir la liste comme un invité ↗</a>
+        <button className="lien petit-lien" onClick={() => activer(false)}>Désactiver le lien</button>
+      </>}
     </div>
   )
 }
